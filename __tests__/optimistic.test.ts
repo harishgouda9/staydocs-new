@@ -21,6 +21,7 @@ const existing: ActiveBooking = {
 const baseData = (): BookingsData => ({
   rooms: [{ id: "r1", name: "Sea View", capacity: 2, default_price: 2000 }],
   bookings: [{ ...existing }],
+  overrides: [],
 });
 
 const input = (over?: Partial<BookingInput>): BookingInput => ({

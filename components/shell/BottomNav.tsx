@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { CalendarDays, ClipboardList, Home, Plus, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AddBookingSheet } from "@/components/sheets/AddBookingSheet";
+import { useFabVisibility } from "@/components/shell/FabVisibility";
 
 /**
  * Bottom nav + center FAB (03-APP-FLOW §1, 04-UIUX-BRIEF). Height 88 (h-nav,
@@ -22,6 +23,7 @@ const TABS = [
 export function BottomNav() {
   const pathname = usePathname();
   const [addOpen, setAddOpen] = useState(false);
+  const { hidden } = useFabVisibility();
 
   return (
     <>
@@ -30,13 +32,19 @@ export function BottomNav() {
           <TabLink {...TABS[0]} active={isActive(pathname, TABS[0].href)} />
           <TabLink {...TABS[1]} active={isActive(pathname, TABS[1].href)} />
 
-          {/* Center FAB — ink fill, raised above the bar. */}
+          {/* Center FAB — ink fill, raised above the bar. Hidden while a screen
+              owns the bottom (e.g. the calendar ActionPanel). */}
           <div className="flex justify-center">
             <button
               type="button"
               onClick={() => setAddOpen(true)}
               aria-label="Add booking"
-              className="-mt-5 flex h-14 w-14 items-center justify-center rounded-pill bg-ink text-surface shadow-[0_6px_20px_rgba(31,29,27,0.28)] transition-transform active:scale-95"
+              aria-hidden={hidden}
+              tabIndex={hidden ? -1 : 0}
+              className={cn(
+                "-mt-5 flex h-14 w-14 items-center justify-center rounded-pill bg-ink text-surface shadow-[0_6px_20px_rgba(31,29,27,0.28)] transition-all active:scale-95",
+                hidden && "pointer-events-none scale-90 opacity-0",
+              )}
             >
               <Plus size={26} strokeWidth={1.75} />
             </button>

@@ -4,7 +4,14 @@
  * back the optimistic row"). Kept pure so the rollback is unit-tested without
  * React — see __tests__/optimistic.test.ts.
  */
-import type { ActiveBooking, BookingInput, BookingsData, RoomRow } from "@/lib/bookings";
+import type {
+  ActiveBooking,
+  BookingInput,
+  BookingsData,
+  DayOverride,
+  OverrideInput,
+  RoomRow,
+} from "@/lib/bookings";
 
 export function cryptoId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
@@ -49,4 +56,33 @@ export function addOptimistic(data: BookingsData, booking: ActiveBooking): Booki
 /** Remove a booking by id — the rollback after a rejected save. */
 export function removeBooking(data: BookingsData, id: string): BookingsData {
   return { ...data, bookings: data.bookings.filter((b) => b.id !== id) };
+}
+
+/**
+ * Apply a block/price override to the cache optimistically (02-TRD §3 rule):
+ * the calendar updates on tap; a rejected save rolls back to the snapshot. Pure
+ * (no React) and immutable, so it's unit-tested and never mutates the previous
+ * cache. Mirrors the server/demo semantics: a fully-cleared (room,date) row is
+ * dropped.
+ */
+export function applyOverrideOptimistic(data: BookingsData, input: OverrideInput): BookingsData {
+  const dates = new Set(input.dates);
+  const next: DayOverride[] = data.overrides
+    .filter((o) => !(o.room_id === input.roomId && dates.has(o.date)))
+    .map((o) => ({ ...o }));
+
+  for (const date of input.dates) {
+    const prev = data.overrides.find((o) => o.room_id === input.roomId && o.date === date);
+    const is_blocked = input.isBlocked !== undefined ? input.isBlocked : (prev?.is_blocked ?? false);
+    const price_override = input.priceOverride !== undefined ? input.priceOverride : (prev?.price_override ?? null);
+    if (!is_blocked && price_override == null) continue; // cleared — drop it
+    next.push({
+      id: prev?.id ?? cryptoId(),
+      room_id: input.roomId,
+      date,
+      is_blocked,
+      price_override,
+    });
+  }
+  return { ...data, overrides: next };
 }

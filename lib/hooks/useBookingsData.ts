@@ -10,7 +10,7 @@ import { getBrowserClient } from "@/lib/supabase";
 import { isDemoMode } from "@/lib/demo-mode";
 import { demoLoad } from "@/lib/demo-store";
 import { todayIST } from "@/lib/utils";
-import type { ActiveBooking, BookingsData, RoomRow } from "@/lib/bookings";
+import type { ActiveBooking, BookingsData, DayOverride, RoomRow } from "@/lib/bookings";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
 import { bookingKeys } from "./keys";
 
@@ -35,7 +35,7 @@ async function fetchBookingsData(): Promise<BookingsData> {
   const supabase = getBrowserClient();
   const today = todayIST();
 
-  const [roomsRes, bookingsRes] = await Promise.all([
+  const [roomsRes, bookingsRes, overridesRes] = await Promise.all([
     supabase.from("rooms").select("id,name,capacity,default_price").order("name"),
     supabase
       .from("bookings")
@@ -45,10 +45,15 @@ async function fetchBookingsData(): Promise<BookingsData> {
       .neq("status", "cancelled")
       .gte("check_out", today)
       .order("check_in"),
+    supabase
+      .from("day_overrides")
+      .select("id,room_id,date,price_override,is_blocked")
+      .gte("date", today),
   ]);
 
   if (roomsRes.error) throw roomsRes.error;
   if (bookingsRes.error) throw bookingsRes.error;
+  if (overridesRes.error) throw overridesRes.error;
 
   const rooms = (roomsRes.data ?? []) as RoomRow[];
   const roomName = new Map(rooms.map((r) => [r.id, r.name]));
@@ -56,8 +61,9 @@ async function fetchBookingsData(): Promise<BookingsData> {
     ...row,
     room_name: roomName.get(row.room_id) ?? "",
   }));
+  const overrides = (overridesRes.data ?? []) as DayOverride[];
 
-  return { rooms, bookings };
+  return { rooms, bookings, overrides };
 }
 
 export function useBookingsData() {

@@ -84,9 +84,24 @@ export function firstConflict(
 }
 
 /**
- * Rooms with NO conflicting booking for [checkIn, checkOut) — the set the Quick
- * Add dropdown shows (03-APP-FLOW Flow A). For an invalid range, every room is
- * returned (nothing to filter against yet).
+ * True when an owner-blocked date falls inside [checkIn, checkOut). A blocked
+ * date `d` makes the night [d, d+1) unavailable, so it blocks the stay when
+ * checkIn <= d < checkOut. An invalid range can't be blocked (nothing to check).
+ */
+export function isRangeBlocked(
+  blockedDates: readonly string[],
+  checkIn: string,
+  checkOut: string,
+): boolean {
+  if (!isValidRange(checkIn, checkOut)) return false;
+  return blockedDates.some((d) => d >= checkIn && d < checkOut);
+}
+
+/**
+ * Rooms with NO conflicting booking AND no owner-blocked night for
+ * [checkIn, checkOut) — the set the Quick Add dropdown shows (03-APP-FLOW Flow
+ * A). A blocked date counts as unavailable exactly like a booking does. For an
+ * invalid range, every room is returned (nothing to filter against yet).
  */
 export function getAvailableRooms<R extends RoomLike>(
   rooms: readonly R[],
@@ -94,10 +109,13 @@ export function getAvailableRooms<R extends RoomLike>(
   checkIn: string,
   checkOut: string,
   excludeBookingId?: string,
+  blockedByRoom?: ReadonlyMap<string, readonly string[]>,
 ): R[] {
   if (!isValidRange(checkIn, checkOut)) return [...rooms];
   return rooms.filter(
-    (r) => findConflicts(bookings, r.id, checkIn, checkOut, excludeBookingId).length === 0,
+    (r) =>
+      findConflicts(bookings, r.id, checkIn, checkOut, excludeBookingId).length === 0 &&
+      !isRangeBlocked(blockedByRoom?.get(r.id) ?? [], checkIn, checkOut),
   );
 }
 

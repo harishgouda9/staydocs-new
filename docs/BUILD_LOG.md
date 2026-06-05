@@ -5,6 +5,76 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 4 — Calendar + blocking (2026-06-05)
+
+> The owner-facing availability view. Rooms get a month calendar; the owner taps
+> or drags dates to block them or set a price, and a blocked date flows straight
+> into the same availability math a booking does — so Quick Add stops offering a
+> blocked room. Three-layer guarantee unchanged; this adds the owner's own holds.
+
+### What changed
+- **`lib/calendar.ts`** — the pure calendar engine (no I/O, no React). `resolveCellState`
+  maps a day to exactly one of the 9 validated states (04-UIUX-BRIEF §6) with a documented
+  priority (booking > selection > blocked > today > past > available); `datesInRange`
+  (the multi-drag range, order-independent), `buildMonths` (Monday-aligned month grids),
+  `mondayIndex`, `nightsByDate` (each booked night → its booking), `isSelectable`.
+- **`lib/availability.ts`** — `isRangeBlocked` (a blocked night `d` blocks a stay when
+  `checkIn ≤ d < checkOut`, half-open) and `getAvailableRooms` gained an optional
+  `blockedByRoom` map, so a blocked date counts as unavailable exactly like a booking.
+- **`lib/bookings.ts`** — `DayOverride` type, `overrides` added to `BookingsData`,
+  `blockedDatesByRoom`, and the `OverrideInput` / `OverrideResult` contracts (multi-date
+  block/unblock + price; serializable result, never thrown across the boundary).
+- **`lib/actions/overrides.ts`** (`"use server"`) — `setDayOverrides`: read-modify-write
+  upsert of `day_overrides` (so a price edit doesn't wipe a block and vice-versa), deletes a
+  fully-cleared (room,date) row, RLS-gated via `owns_room`. Returns an `OverrideResult`.
+- **`lib/demo-store.ts`** — `overrides` in the store (seeds one blocked Garden night so the
+  demo shows the state); `demoSetOverrides` + pure `applyDemoOverrides`; `demoLoad` returns
+  today-forward overrides; back-compat read for sessions that predate `overrides`.
+- **React Query**: `lib/hooks/useDayOverrides.ts` (`useSetDayOverride` — optimistic, rolls back
+  on reject, demo writes sessionStorage); `lib/hooks/optimistic.ts` gained pure
+  `applyOverrideOptimistic`; `useBookingsData` now fetches `day_overrides` (date ≥ today).
+- **FAB control**: `components/shell/FabVisibility.tsx` (context + `useHideFab`); wired through
+  `app/(tabs)/layout.tsx` so the calendar can hide the bottom-nav FAB while the ActionPanel is open.
+- **Calendar UI**: `components/calendar/CalendarCell.tsx` (the 9 states, 44×72, today = sage ring,
+  selected/range = ink, blocked = dashed + ban), `CalendarList.tsx` (C1: room cards, 7-day strip,
+  booked/Available chip, next check-in), `RoomCalendar.tsx` (C2 client: 6-month grid, sticky
+  M-T-W-T-F-S-S strip, tap + pointer multi-drag selection, ScrollToToday FAB, Esc/backdrop clears),
+  `ActionPanel.tsx` (block/unblock toggle + price input). Pages: `app/(tabs)/calendar/page.tsx`
+  (C1) and `app/(tabs)/calendar/[roomId]/page.tsx` (C2, thin server wrapper → client).
+- **Quick Add wired** (`components/forms/QuickAddForm.tsx`) — blocked rooms drop out of the
+  dropdown; a blocked selection disables Save with "You blocked these dates for this room."
+- **Tests** (+50; 88 total): `__tests__/calendar.test.ts` (9 states, range math, month builder,
+  nights map), `blocking.test.ts` (block predicate, blocked excluded from `getAvailableRooms`,
+  demo block persists → room unavailable, unblock frees it, price doesn't block, pure transforms),
+  `CalendarCell.test.tsx` (all 9 states render; today sage ring never red/amber; selected ink;
+  blocked dashed), `RoomCalendar.test.tsx` (pointer multi-drag selects a 3-night range; a tap = 1).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| A block is its own `DayOverride`, not a pseudo-booking | Blocks have no guest; threading a blocked-dates map into `getAvailableRooms` keeps one availability authority without polluting `BookingLike` |
+| `resolveCellState` priority: booking > selection > blocked > today > past > available | A stay can never be blocked over; while selecting, the ink fill must read as "acting"; today's ring is a landmark but a real block/stay still wins |
+| Override action is read-modify-write, not a blind upsert | A price edit must not clear an existing block (PostgREST upsert only touches columns in the body, but RMW also lets us delete a fully-cleared row — matching the demo store exactly) |
+| Pointer drag via per-cell `onPointerDown`/`onPointerEnter` **plus** a grid-level `elementFromPoint` fallback on `pointermove` | `pointerenter` doesn't fire mid-drag on touch; the fallback covers real fingers while the per-cell handlers keep it testable in jsdom |
+| Selection threshold = "crossed ≥1 cell" (not a pixel delta) | Exactly the brief's rule; a down+up on one cell stays a 1-date tap, entering another cell makes it a range |
+| FAB hidden via a context (`useHideFab`) wrapping page + nav in the layout | The ActionPanel and the nav are siblings; a shared client context is cleaner than a window event and keeps the layout a server component |
+| `overrides` made a **required** field of `BookingsData` | Type-safety over optional `?? []` everywhere; the one existing literal (optimistic.test) got `overrides: []` |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npx next lint` — clean · `npm run audit:tokens` — clean ·
+  `npm test` — **88/88** · `npm run build` — succeeds (`/calendar` static, `/calendar/[roomId]`
+  dynamic; pre-existing Edge `process.version` warning from `@supabase/ssr` in middleware only).
+- **Tooling note:** vitest 4 on vite 8 uses Rolldown/Oxc, which honours tsconfig `jsx: preserve`
+  and can't transform `.tsx`. Fixed with `oxc: { jsx: { runtime: "automatic", importSource: "react" } }`
+  in `vitest.config.ts` (no new deps).
+
+### Next phase
+Owner pastes nothing new (the `day_overrides` table shipped in `0001_core.sql`). Booking detail
+(B2: mark-paid / edit / cancel) + Bookings list (B1), then `0002_channels.sql` (F7 iCal sync) where
+the export feed unions non-cancelled bookings + blocked `day_overrides` for the room.
+
+---
+
 ## Phase 3 — Hero booking + conflict engine (2026-06-05)
 
 > The product. After this phase a human cannot create an overlapping booking from

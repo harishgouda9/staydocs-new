@@ -1,9 +1,7 @@
-// Placeholder so routing works. Real Calendar (C1) built later.
+import { CalendarList } from "@/components/calendar/CalendarList";
+
+// Calendars (C1) — rooms with 7-day strips. Data + demo handling live in the
+// client CalendarList. See 03-APP-FLOW C1.
 export default function CalendarPage() {
-  return (
-    <main className="mx-auto flex w-full max-w-[440px] flex-col gap-4 px-6 py-8">
-      <h1 className="text-[22px] font-semibold text-ink">Calendar</h1>
-      <p className="text-[14px] text-ink-2">Your room calendars will live here.</p>
-    </main>
-  );
+  return <CalendarList />;
 }

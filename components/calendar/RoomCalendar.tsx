@@ -1,0 +1,273 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, CalendarCheck } from "lucide-react";
+import { CalendarCell } from "@/components/calendar/CalendarCell";
+import { ActionPanel } from "@/components/calendar/ActionPanel";
+import { useHideFab } from "@/components/shell/FabVisibility";
+import { useBookingsData } from "@/lib/hooks/useBookingsData";
+import { useSetDayOverride } from "@/lib/hooks/useDayOverrides";
+import {
+  buildMonths,
+  datesInRange,
+  isSelectable,
+  nightsByDate,
+  resolveCellState,
+} from "@/lib/calendar";
+import type { ActiveBooking } from "@/lib/bookings";
+import { formatDateIN, formatINR, todayIST } from "@/lib/utils";
+
+const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+const MONTHS_SHOWN = 6;
+/** 7 cells × 44px + 6 gaps × 6px — the grid width both rows align to. */
+const GRID_W = "w-[344px]";
+
+/**
+ * Room calendar (C2) — a scrollable month grid (44×72 cells, 6px gaps) with a
+ * sticky weekday strip. Tap a day or drag across a range, then block/unblock or
+ * price it in the ActionPanel. Optimistic via React Query; demo mode writes
+ * sessionStorage. A blocked date flows straight into availability, so Quick Add
+ * stops offering the room.
+ */
+export function RoomCalendar({ roomId }: { roomId: string }) {
+  const { data, isLoading } = useBookingsData();
+  const setOverride = useSetDayOverride();
+  const [today] = useState(todayIST);
+
+  const room = data?.rooms.find((r) => r.id === roomId);
+
+  const { nights, blockedSet, priceMap } = useMemo(() => {
+    const roomBookings = (data?.bookings ?? []).filter((b) => b.room_id === roomId);
+    const roomOverrides = (data?.overrides ?? []).filter((o) => o.room_id === roomId);
+    return {
+      nights: nightsByDate<ActiveBooking>(roomBookings),
+      blockedSet: new Set(roomOverrides.filter((o) => o.is_blocked).map((o) => o.date)),
+      priceMap: new Map(
+        roomOverrides.filter((o) => o.price_override != null).map((o) => [o.date, o.price_override as number]),
+      ),
+    };
+  }, [data, roomId]);
+
+  const months = useMemo(() => buildMonths(`${today.slice(0, 7)}-01`, MONTHS_SHOWN), [today]);
+
+  // ── Selection (tap or multi-drag) ──────────────────────────────────────────
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const anchorRef = useRef<string | null>(null);
+  const draggingRef = useRef(false);
+
+  const canSelect = useCallback(
+    (date: string) => isSelectable(date, today, nights.get(date) ?? null),
+    [today, nights],
+  );
+
+  const beginAt = useCallback(
+    (date: string) => {
+      if (!canSelect(date)) return;
+      anchorRef.current = date;
+      draggingRef.current = true;
+      setSelection(new Set([date]));
+    },
+    [canSelect],
+  );
+
+  const extendTo = useCallback(
+    (date: string) => {
+      if (!draggingRef.current || !anchorRef.current) return;
+      const range = datesInRange(anchorRef.current, date).filter(canSelect);
+      setSelection(new Set(range));
+    },
+    [canSelect],
+  );
+
+  const clearSelection = useCallback(() => {
+    draggingRef.current = false;
+    anchorRef.current = null;
+    setSelection(new Set());
+  }, []);
+
+  // End any drag on pointer release anywhere; clear selection on Escape.
+  useEffect(() => {
+    const onUp = () => {
+      draggingRef.current = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clearSelection();
+    };
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [clearSelection]);
+
+  // Touch fallback: pointerenter doesn't fire mid-drag on touch, so read the
+  // cell under the finger from the move coordinates.
+  const onGridPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      if (!draggingRef.current) return;
+      e.preventDefault();
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-date]");
+      const date = el?.getAttribute("data-date");
+      if (date) extendTo(date);
+    },
+    [extendTo],
+  );
+
+  const selectedDates = useMemo(() => Array.from(selection).sort(), [selection]);
+  const panelOpen = selectedDates.length > 0;
+  useHideFab(panelOpen);
+
+  const allBlocked = panelOpen && selectedDates.every((d) => blockedSet.has(d));
+  const currentPrice = useMemo(() => sharedPrice(selectedDates, priceMap), [selectedDates, priceMap]);
+
+  const apply = (fields: { isBlocked?: boolean; priceOverride?: number | null }) => {
+    if (selectedDates.length === 0) return;
+    setOverride.mutate({ roomId, dates: selectedDates, ...fields });
+  };
+
+  if (isLoading) return <CalendarSkeleton />;
+  if (!room) return <NotFound />;
+
+  return (
+    <main className="pb-8">
+      <div className="sticky top-0 z-20 bg-canvas px-6 pb-2 pt-6">
+        <div className="flex items-center gap-2">
+          <Link
+            href="/calendar"
+            aria-label="Back to calendars"
+            className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
+          >
+            <ArrowLeft size={20} strokeWidth={1.75} />
+          </Link>
+          <div>
+            <h1 className="text-[18px] font-semibold text-ink">{room.name}</h1>
+            <p className="text-[12px] text-ink-3">Tap or drag dates to block or price them.</p>
+          </div>
+        </div>
+
+        <div className={`mx-auto mt-3 grid grid-cols-7 ${GRID_W}`}>
+          {WEEKDAYS.map((d, i) => (
+            <span key={i} className="text-center text-[11px] font-medium text-ink-3">
+              {d}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div
+        className={`mx-auto ${GRID_W} touch-pan-y`}
+        onPointerMove={onGridPointerMove}
+        role="grid"
+        aria-label={`${room.name} calendar`}
+      >
+        {months.map((month) => (
+          <section key={month.key} className="mt-4">
+            <h2 className="mb-2 text-[13px] font-medium text-ink-2">{month.label}</h2>
+            <div className="grid grid-cols-7 justify-items-center gap-1.5">
+              {month.cells.map((date, i) => {
+                if (!date) return <CalendarCell key={`s-${i}`} state="spacer" />;
+                const booking = nights.get(date) ?? null;
+                const selected = selection.has(date);
+                const state = resolveCellState({
+                  date,
+                  today,
+                  booking,
+                  blocked: blockedSet.has(date),
+                  selected,
+                  multi: selection.size > 1,
+                });
+                const price = priceMap.get(date) ?? room.default_price;
+                return (
+                  <CalendarCell
+                    key={date}
+                    state={state}
+                    day={Number(date.slice(8, 10))}
+                    dataDate={date}
+                    anchorId={date === today ? "cal-today" : undefined}
+                    selectable={canSelect(date)}
+                    source={booking?.source}
+                    guestInitial={booking ? booking.guest_name.charAt(0).toUpperCase() : undefined}
+                    price={state === "available" ? formatINR(price, true) : undefined}
+                    ariaLabel={`${formatDateIN(date)} ${state}`}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      beginAt(date);
+                    }}
+                    onPointerEnter={() => extendTo(date)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        beginAt(date);
+                        draggingRef.current = false;
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {!panelOpen && (
+        <button
+          type="button"
+          onClick={() => document.getElementById("cal-today")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          className="fixed bottom-[104px] right-4 z-30 mx-auto flex items-center gap-1.5 rounded-pill bg-ink px-3.5 py-2.5 text-[13px] font-medium text-surface shadow-[0_6px_20px_rgba(31,29,27,0.28)] active:scale-95"
+        >
+          <CalendarCheck size={16} strokeWidth={1.75} />
+          Today
+        </button>
+      )}
+
+      {panelOpen && (
+        <ActionPanel
+          dates={selectedDates}
+          allBlocked={allBlocked}
+          currentPrice={currentPrice}
+          defaultPrice={room.default_price}
+          pending={setOverride.isPending}
+          onToggleBlock={() => apply({ isBlocked: !allBlocked })}
+          onSavePrice={(price) => apply({ priceOverride: price })}
+          onClose={clearSelection}
+        />
+      )}
+    </main>
+  );
+}
+
+/** The price shared by every selected date, or null if mixed/unset. */
+function sharedPrice(dates: string[], priceMap: Map<string, number>): number | null {
+  if (dates.length === 0) return null;
+  const first = priceMap.get(dates[0]) ?? null;
+  return dates.every((d) => (priceMap.get(d) ?? null) === first) ? first : null;
+}
+
+function NotFound() {
+  return (
+    <main className="mx-auto flex w-full max-w-[440px] flex-col gap-4 px-6 py-10 text-center">
+      <p className="text-[15px] font-medium text-ink">We couldn&apos;t find that room.</p>
+      <Link href="/calendar" className="text-[14px] font-medium text-sage">
+        Back to calendars
+      </Link>
+    </main>
+  );
+}
+
+function CalendarSkeleton() {
+  return (
+    <main className="px-6 py-7" aria-busy="true">
+      <div className="h-5 w-32 animate-pulse rounded-pill bg-surface-muted" />
+      <div className={`mx-auto mt-6 ${GRID_W}`}>
+        <div className="h-4 w-24 animate-pulse rounded-pill bg-surface-muted" />
+        <div className="mt-2 grid grid-cols-7 justify-items-center gap-1.5">
+          {Array.from({ length: 35 }, (_, i) => (
+            <div key={i} className="h-[72px] w-[44px] animate-pulse rounded-cell bg-surface-muted" />
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+}

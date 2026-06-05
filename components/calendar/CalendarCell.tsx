@@ -1,0 +1,136 @@
+"use client";
+
+import { Ban } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { CellState } from "@/lib/calendar";
+import type { BookingSource } from "@/lib/database.types";
+
+/**
+ * One calendar cell — the 9 validated states from 04-UIUX-BRIEF §6 (44×72,
+ * radius 6). Purely presentational: it renders whatever `state` it's handed, so
+ * the same 9 states are unit-tested in isolation. Roles per the brief:
+ *   today   = sage-tint + 2px sage ring (never red, never amber)
+ *   selected/range = ink fill, white text
+ *   blocked = surface-muted, dashed border, ban icon
+ */
+const SOURCE_STRIPE: Record<BookingSource, string> = {
+  walk_in: "bg-ch-manual",
+  call: "bg-ch-manual",
+  direct: "bg-ch-direct",
+  airbnb: "bg-ch-airbnb",
+  booking: "bg-ch-booking",
+  agoda: "bg-ch-agoda",
+  mmt: "bg-ch-mmt",
+};
+
+const CONTAINER: Record<CellState, string> = {
+  spacer: "",
+  "past-blank": "bg-past-fill text-ink-3",
+  "past-booked": "bg-past-fill text-ink-3",
+  available: "border border-hairline bg-surface text-ink",
+  "upcoming-booked": "bg-beige text-ink-2",
+  today: "bg-sage-tint text-ink ring-2 ring-inset ring-sage",
+  selected: "bg-ink text-surface",
+  range: "bg-ink text-surface",
+  blocked: "border border-dashed border-ink-3 bg-surface-muted text-ink-3",
+};
+
+export interface CalendarCellProps {
+  state: CellState;
+  /** Day-of-month number (omitted for a spacer). */
+  day?: number;
+  /** Channel source for a booked cell's stripe + initial. */
+  source?: BookingSource;
+  /** First letter of the guest name, for a booked cell. */
+  guestInitial?: string;
+  /** Pre-formatted compact price for an available cell, e.g. "₹2.5K". */
+  price?: string;
+  /** Anchor id (set "cal-today" on today) so the ScrollToToday FAB can find it. */
+  anchorId?: string;
+  /** True when the cell can be tapped/blocked (available/today/blocked). */
+  selectable?: boolean;
+  ariaLabel?: string;
+  onPointerDown?: (e: React.PointerEvent) => void;
+  onPointerEnter?: (e: React.PointerEvent) => void;
+  onKeyDown?: (e: React.KeyboardEvent) => void;
+  dataDate?: string;
+}
+
+export function CalendarCell({
+  state,
+  day,
+  source,
+  guestInitial,
+  price,
+  anchorId,
+  selectable,
+  ariaLabel,
+  onPointerDown,
+  onPointerEnter,
+  onKeyDown,
+  dataDate,
+}: CalendarCellProps) {
+  if (state === "spacer") {
+    return <div aria-hidden className="h-[72px] w-[44px]" />;
+  }
+
+  const booked = state === "past-booked" || state === "upcoming-booked";
+  const onInk = state === "selected" || state === "range";
+
+  return (
+    <div
+      id={anchorId}
+      data-date={dataDate}
+      data-state={state}
+      data-selectable={selectable ? "1" : undefined}
+      role="gridcell"
+      aria-label={ariaLabel}
+      aria-selected={onInk || undefined}
+      tabIndex={selectable ? 0 : undefined}
+      onPointerDown={onPointerDown}
+      onPointerEnter={onPointerEnter}
+      onKeyDown={onKeyDown}
+      className={cn(
+        "relative flex h-[72px] w-[44px] select-none flex-col items-center justify-center overflow-hidden rounded-cell",
+        selectable && "cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/40",
+        CONTAINER[state],
+      )}
+    >
+      {state === "blocked" ? (
+        <Ban size={16} strokeWidth={1.75} aria-hidden className="text-ink-3" />
+      ) : (
+        <span className={cn("text-[14px] font-medium leading-none", state === "upcoming-booked" && "line-through")}>
+          {day}
+        </span>
+      )}
+
+      {state === "available" && price && (
+        <span className="mt-1 text-[9px] leading-none text-ink-3">{price}</span>
+      )}
+
+      {booked && guestInitial && (
+        <span
+          className={cn(
+            "mt-1.5 flex h-4 w-4 items-center justify-center rounded-pill text-[9px] font-medium text-surface",
+            source ? SOURCE_STRIPE[source] : "bg-ch-manual",
+            state === "past-booked" && "opacity-40",
+          )}
+          aria-hidden
+        >
+          {guestInitial}
+        </span>
+      )}
+
+      {booked && (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-x-1 bottom-1 h-[3px] rounded-pill",
+            source ? SOURCE_STRIPE[source] : "bg-ch-manual",
+            state === "past-booked" && "opacity-40",
+          )}
+        />
+      )}
+    </div>
+  );
+}

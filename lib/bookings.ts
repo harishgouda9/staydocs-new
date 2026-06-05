@@ -84,10 +84,54 @@ export interface ActiveBooking {
   _pending?: boolean;
 }
 
-/** Everything Today + the form need from one fetch (real or demo). */
+/**
+ * An owner day-override (05-BACKEND-SCHEMA §3). One row per (room, date): the
+ * owner can block the night and/or set a price for it. A blocked date counts as
+ * unavailable in the SAME availability math a booking does.
+ */
+export interface DayOverride {
+  id: string;
+  room_id: string;
+  date: string;
+  price_override: number | null;
+  is_blocked: boolean | null;
+}
+
+/** Everything Today, the calendar, and the form need from one fetch (real or demo). */
 export interface BookingsData {
   rooms: RoomRow[];
   bookings: ActiveBooking[];
+  overrides: DayOverride[];
+}
+
+/**
+ * Apply the same change to one or more dates of a room (block/unblock and/or set
+ * a price). The calendar's ActionPanel sends the current selection here.
+ */
+export interface OverrideInput {
+  roomId: string;
+  dates: string[];
+  /** Block (true) / unblock (false) the nights, or leave unchanged (undefined). */
+  isBlocked?: boolean;
+  /** Per-night price, or null to clear it. Leave undefined to keep as-is. */
+  priceOverride?: number | null;
+}
+
+/** Serializable outcome of an override write — safe to return from a server action. */
+export type OverrideResult =
+  | { ok: true; overrides: DayOverride[] }
+  | { ok: false; kind: AppErrorKind; friendly: string };
+
+/** Blocked dates grouped by room id — feeds the availability/Quick Add filter. */
+export function blockedDatesByRoom(overrides: readonly DayOverride[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const o of overrides) {
+    if (!o.is_blocked) continue;
+    const list = map.get(o.room_id);
+    if (list) list.push(o.date);
+    else map.set(o.room_id, [o.date]);
+  }
+  return map;
 }
 
 /** Details of the booking that blocked a save — drives the conflict banner. */

@@ -11,8 +11,9 @@ import { ConflictBanner } from "@/components/forms/ConflictBanner";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useCreateBooking } from "@/lib/hooks/useBookingMutations";
 import { cryptoId } from "@/lib/hooks/optimistic";
-import { findConflicts, getAvailableRooms } from "@/lib/availability";
+import { findConflicts, getAvailableRooms, isRangeBlocked } from "@/lib/availability";
 import {
+  blockedDatesByRoom,
   bookingInputSchema,
   BookingConflictError,
   type BookingInput,
@@ -46,6 +47,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
   const create = useCreateBooking();
   const rooms = data?.rooms ?? [];
   const bookings = data?.bookings ?? [];
+  const blockedByRoom = blockedDatesByRoom(data?.overrides ?? []);
 
   const [today] = useState(todayIST);
   const [clientId] = useState(cryptoId);
@@ -77,17 +79,22 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
   const checkIn = watch("checkIn");
   const checkOut = watch("checkOut");
 
-  const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut);
+  const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut, undefined, blockedByRoom);
   const roomOptions: SelectOption[] = availableRooms.map((r) => ({ value: r.id, label: r.name }));
+
+  const liveConflicts = findConflicts(bookings, roomId, checkIn, checkOut);
+  const roomBlocked = isRangeBlocked(blockedByRoom.get(roomId) ?? [], checkIn, checkOut);
+  const hasConflict = liveConflicts.length > 0 || roomBlocked;
+  const nights = nightsBetween(checkIn, checkOut);
+
   // Keep a now-unavailable selection visible (marked) instead of silently vanishing.
   if (roomId && !availableRooms.some((r) => r.id === roomId)) {
     const selected = rooms.find((r) => r.id === roomId);
-    if (selected) roomOptions.push({ value: selected.id, label: `${selected.name} — booked` });
+    if (selected) {
+      const reason = liveConflicts.length > 0 ? "booked" : "blocked";
+      roomOptions.push({ value: selected.id, label: `${selected.name} — ${reason}` });
+    }
   }
-
-  const liveConflicts = findConflicts(bookings, roomId, checkIn, checkOut);
-  const hasConflict = liveConflicts.length > 0;
-  const nights = nightsBetween(checkIn, checkOut);
 
   const onSubmit = (values: BookingInput) => {
     setConflict(null);
@@ -155,6 +162,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
         roomId={roomId}
         nights={nights}
         hasConflict={hasConflict}
+        blocked={roomBlocked && liveConflicts.length === 0}
         blockerName={liveConflicts[0]?.guest_name}
       />
 
@@ -227,15 +235,25 @@ function AvailabilityLine({
   roomId,
   nights,
   hasConflict,
+  blocked,
   blockerName,
 }: {
   roomId: string;
   nights: number;
   hasConflict: boolean;
+  blocked: boolean;
   blockerName?: string;
 }) {
   if (!roomId) {
     return <p className="text-[13px] text-ink-3">Pick a room to check availability.</p>;
+  }
+  if (blocked) {
+    return (
+      <p className="flex items-center gap-1.5 text-[13px] font-medium text-brick">
+        <CircleAlert size={16} strokeWidth={1.75} />
+        You blocked these dates for this room
+      </p>
+    );
   }
   if (hasConflict) {
     return (

@@ -14,6 +14,9 @@ import {
   type BookingActionResult,
   type BookingInput,
   type BookingsData,
+  type DayOverride,
+  type OverrideInput,
+  type OverrideResult,
   type RoomRow,
 } from "./bookings";
 import { addDays, todayIST } from "./utils";
@@ -23,6 +26,7 @@ const STORE_KEY = "sd_demo_store";
 interface DemoStore {
   rooms: RoomRow[];
   bookings: ActiveBooking[];
+  overrides: DayOverride[];
 }
 
 function cryptoId(): string {
@@ -48,7 +52,12 @@ export function seedStore(today: string = todayIST()): DemoStore {
     booking(garden, "Ravi Kumar", today, addDays(today, 3), "walk_in", 5400, 2000),
   ];
 
-  return { rooms: [seaView, garden], bookings };
+  // One owner-blocked night so the calendar shows the blocked state in the demo.
+  const overrides: DayOverride[] = [
+    { id: cryptoId(), room_id: garden.id, date: addDays(today, 9), price_override: null, is_blocked: true },
+  ];
+
+  return { rooms: [seaView, garden], bookings, overrides };
 }
 
 function booking(
@@ -81,7 +90,11 @@ function readStore(): DemoStore {
   if (typeof sessionStorage === "undefined") return seedStore();
   try {
     const raw = sessionStorage.getItem(STORE_KEY);
-    if (raw) return JSON.parse(raw) as DemoStore;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DemoStore>;
+      // Back-compat: an older session may predate `overrides`.
+      return { rooms: parsed.rooms ?? [], bookings: parsed.bookings ?? [], overrides: parsed.overrides ?? [] };
+    }
   } catch {
     // fall through to a fresh seed
   }
@@ -113,7 +126,8 @@ export function resetDemoStore(): void {
 export function demoLoad(today: string = todayIST()): BookingsData {
   const store = readStore();
   const bookings = store.bookings.filter((b) => b.status !== "cancelled" && b.check_out >= today);
-  return { rooms: store.rooms, bookings };
+  const overrides = store.overrides.filter((o) => o.date >= today);
+  return { rooms: store.rooms, bookings, overrides };
 }
 
 /**
@@ -164,4 +178,33 @@ export function demoCancel(id: string): BookingActionResult {
   target.status = "cancelled";
   writeStore(store);
   return { ok: true, booking: target };
+}
+
+/** Apply the same override to the store decision — pure, testable without storage. */
+export function applyDemoOverrides(store: DemoStore, input: OverrideInput): DayOverride[] {
+  const touched: DayOverride[] = [];
+  for (const date of input.dates) {
+    let row = store.overrides.find((o) => o.room_id === input.roomId && o.date === date);
+    if (!row) {
+      row = { id: cryptoId(), room_id: input.roomId, date, price_override: null, is_blocked: false };
+      store.overrides.push(row);
+    }
+    if (input.isBlocked !== undefined) row.is_blocked = input.isBlocked;
+    if (input.priceOverride !== undefined) row.price_override = input.priceOverride;
+    touched.push(row);
+  }
+  // Drop rows that no longer carry any override (keeps the store clean).
+  store.overrides = store.overrides.filter((o) => o.is_blocked || o.price_override != null);
+  return touched.filter((o) => o.is_blocked || o.price_override != null);
+}
+
+/** Block/unblock or price demo dates. Never throws (02-TRD §7). */
+export function demoSetOverrides(input: OverrideInput): OverrideResult {
+  const store = readStore();
+  if (!store.rooms.some((r) => r.id === input.roomId)) {
+    return { ok: false, kind: "ServerError", friendly: "That room no longer exists." };
+  }
+  const overrides = applyDemoOverrides(store, input);
+  writeStore(store);
+  return { ok: true, overrides };
 }
