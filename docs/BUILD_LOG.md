@@ -5,6 +5,47 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 5 — Bookings list + detail + edit (2026-06-05)
+
+### What changed
+- **`lib/bookings.ts`**: added `UpdateBookingInput = BookingInput & { id: string }` — shared by action, mutations hook, and edit form.
+- **`lib/bookings-list.ts`** (untracked → complete): pure filter/sort/page logic. `BookingFilter` type, `BOOKING_FILTERS` const, `filterBookings` (5 chips, search, sort: upcoming=asc, others=desc), `pageBookings` (cumulative load-more, not a windowed slice).
+- **`lib/hooks/useAllBookings.ts`** (untracked → complete): `useAllBookings` — ALL bookings (all statuses/dates) + rooms for B1/B2; real or demo via `demoLoadAll`.
+- **`lib/hooks/useBookingMutations.ts`**: added `useUpdateBooking` (optimistic patch in both `active`+`lists`, excludes self from conflict); `useMarkPaid` (optimistic `paid=total` in lists); `useCancelBooking` updated to also mark `"cancelled"` in `lists` cache (not just remove from `active`). All three invalidate both caches on settle.
+- **`lib/actions/bookings.ts`** + **`lib/demo-store.ts`**: `markBalancePaid`, `updateBooking`, `demoMarkPaid`, `demoUpdate`, `evaluateDemoUpdate`, `demoLoadAll` were already added in the previous session; confirmed complete.
+- **`components/bookings/BookingCard.tsx`**: source dot (`ch-*` tokens), status pill (`sage-bg`/`amber-tint`/`brick-tint`), amount/balance row, tap → `/bookings/[id]`, pending opacity.
+- **`components/bookings/BookingsList.tsx`**: B1 — sticky header, 5 filter chips (amber-tint active), search input, `BookingCard` list, load-more button, skeleton (6 cards), per-filter empty states.
+- **`components/bookings/EditBookingForm.tsx`**: prefilled edit form via `useUpdateBooking`; excludes self from conflict check; all sources shown; conflict banner + availability line. Reused unchanged by both the (former) sheet and the new full-screen edit route.
+- **`components/bookings/EditBookingScreen.tsx`** (new): full-screen B2→edit wrapper — loads via `useAllBookings`, back chevron → detail, renders `EditBookingForm`, `onSaved` → `router.push('/bookings/[id]')`; loading + not-found states.
+- **`components/bookings/BookingDetail.tsx`**: B2 — back chevron, identity header + status pill, Stay card, Payment card (`Mark balance paid` CTA). **Action row = Edit / Share / Cancel** (`ActionTile`): Edit → `/bookings/[id]/edit`; Share via Web Share API with a clipboard-copy fallback (`shareSummary`, no PII beyond the booking); Cancel opens the inline confirm card. Once cancelled, only Share remains.
+- **`app/(tabs)/bookings/page.tsx`**: replaced placeholder with `<BookingsList />`.
+- **`app/(tabs)/bookings/[id]/page.tsx`**: thin wrapper → `<BookingDetail id={params.id} />`.
+- **`app/(tabs)/bookings/[id]/edit/page.tsx`** (new): thin wrapper → `<EditBookingScreen id={params.id} />` (dynamic route `ƒ`).
+- **`components/shell/BottomNav.tsx`**: hide the whole nav + FAB on any `/bookings/<id>[/edit]` sub-route (B2 "no bottom nav", 03-APP-FLOW §1); the list `/bookings` keeps it.
+- **`components/bookings/BookingsList.tsx`**: past ~50 filtered rows, wrap each card in `content-visibility:auto` + `contain-intrinsic-size` — a no-dep stand-in for windowing at this scale.
+- **`__tests__/bookings-list.test.ts`**: 13 tests — 5 filter chips, search (guest + room), sort order (asc/desc), `pageBookings` (first/last/short list).
+- **`__tests__/demo-store.test.ts`**: +6 — mark-paid (sets paid=total; gone-booking no-throw), edit re-runs the conflict path excluding self (block onto an occupied slot → ConflictError naming the blocker; free-slot edit persists; same-dates self-edit doesn't self-conflict), cancel is a status change not a delete (row kept + status `cancelled`; active view drops it).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| `UpdateBookingInput` in `lib/bookings.ts` (not in `lib/actions/bookings.ts`) | Avoids importing types from a `"use server"` file into client code; actions + demo-store satisfy the shape via structural typing |
+| `pageBookings` is cumulative, not a window | Reveals rows up to `(page+1)*pageSize`; all rows stay mounted; `contentVisibility` windows off-screen render cost; simplest design at 10–25 rooms scale |
+| `useCancelBooking` marks `"cancelled"` in `lists` (not just removes from `active`) | B2 must show the updated status immediately after cancellation, without waiting for a refetch |
+| `SOURCE_DOT` / `STATUS_PILL` maps defined per-component | Only used in `BookingCard` and `BookingDetail`; extracting to a shared module would be premature abstraction |
+| "It will not be deleted" (not "won't") | Avoids `react/no-unescaped-entities` lint error on apostrophes in JSX |
+| Edit is a dedicated `[id]/edit` route, not an in-place sheet | Matches the spec deliverable + commit name; B2's Edit/Share/Cancel row navigates over the tabs (like the detail screen) rather than stacking another modal. `EditBookingForm` is reused as-is — one form, one conflict path |
+| Bottom nav hidden via a pathname check in `BottomNav` (`/^\/bookings\/[^/]+/`) | Keeps the detail + edit routes inside the `(tabs)` group (shared `QueryProvider` cache) while honouring B2 "no bottom nav"; cheaper than a parallel route group / nested layout |
+| Share = Web Share API with a clipboard fallback | PWA-native on phones; on desktop it copies a plain summary. No UI lib, no new dep |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npx next lint` — clean · `npm run audit:tokens` — clean · `npm test` — **107/107** (9 test files) · `npm run build` — succeeds (`/bookings/[id]` + `/bookings/[id]/edit` dynamic; pre-existing Edge `process.version` warning from `@supabase/ssr` in middleware only)
+
+### Next phase
+Settings (S1) + WhatsApp summary UI (WA), OR iCal channels (CH + `0002_channels.sql`), OR Razorpay paywall (PAY). Owner to decide priority.
+
+---
+
 ## Phase 4 — Calendar + blocking (2026-06-05)
 
 > The owner-facing availability view. Rooms get a month calendar; the owner taps

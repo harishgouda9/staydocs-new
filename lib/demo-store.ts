@@ -19,6 +19,7 @@ import {
   type OverrideResult,
   type RoomRow,
 } from "./bookings";
+import type { BookingStatus } from "./database.types";
 import { addDays, todayIST } from "./utils";
 
 const STORE_KEY = "sd_demo_store";
@@ -50,6 +51,10 @@ export function seedStore(today: string = todayIST()): DemoStore {
     booking(garden, "Meera Nair", addDays(today, -4), today, "airbnb", 7200, 7200),
     // Checks in today (adjacent to Meera — no overlap, half-open).
     booking(garden, "Ravi Kumar", today, addDays(today, 3), "walk_in", 5400, 2000),
+    // A past, checked-out stay — only the B1 list / "Past" filter shows it.
+    booking(seaView, "Karan Mehta", addDays(today, -8), addDays(today, -5), "booking", 6000, 6000),
+    // A cancelled booking — shown only under the "Cancelled" filter.
+    booking(seaView, "Priya Shah", addDays(today, 4), addDays(today, 6), "direct", 4500, 0, "cancelled"),
   ];
 
   // One owner-blocked night so the calendar shows the blocked state in the demo.
@@ -68,6 +73,7 @@ function booking(
   source: ActiveBooking["source"],
   total: number,
   paid: number,
+  status: BookingStatus = "confirmed",
 ): ActiveBooking {
   return {
     id: cryptoId(),
@@ -82,7 +88,7 @@ function booking(
     total_amount: total,
     paid_amount: paid,
     source,
-    status: "confirmed",
+    status,
   };
 }
 
@@ -128,6 +134,35 @@ export function demoLoad(today: string = todayIST()): BookingsData {
   const bookings = store.bookings.filter((b) => b.status !== "cancelled" && b.check_out >= today);
   const overrides = store.overrides.filter((o) => o.date >= today);
   return { rooms: store.rooms, bookings, overrides };
+}
+
+/**
+ * EVERY booking (all statuses, all dates) + rooms — the source for the Bookings
+ * list (B1) and detail (B2), which unlike Today must show past and cancelled
+ * stays. Filtering/paging happens client-side in lib/bookings-list.ts.
+ */
+export function demoLoadAll(): { rooms: RoomRow[]; bookings: ActiveBooking[] } {
+  const store = readStore();
+  return { rooms: store.rooms, bookings: store.bookings };
+}
+
+/** A single booking by id (B2 detail), or null if it's gone. */
+export function demoFindBooking(id: string): ActiveBooking | null {
+  return readStore().bookings.find((b) => b.id === id) ?? null;
+}
+
+/**
+ * Mark the balance paid (B2) — sets paid to the total so the balance is zero. A
+ * null total is treated as a zero balance (nothing owed), so paid is left as-is.
+ * Never throws (02-TRD §7).
+ */
+export function demoMarkPaid(id: string): BookingActionResult {
+  const store = readStore();
+  const target = store.bookings.find((b) => b.id === id);
+  if (!target) return { ok: false, kind: "ServerError", friendly: "That booking is gone." };
+  if (target.total_amount != null) target.paid_amount = target.total_amount;
+  writeStore(store);
+  return { ok: true, booking: target };
 }
 
 /**
@@ -178,6 +213,50 @@ export function demoCancel(id: string): BookingActionResult {
   target.status = "cancelled";
   writeStore(store);
   return { ok: true, booking: target };
+}
+
+/**
+ * Edit a demo booking. Structurally the server's `UpdateBookingInput`
+ * (`{ id } & BookingInput`) — defined inline so this client-safe module never
+ * imports the `"use server"` actions file.
+ */
+export type DemoUpdateInput = { id: string } & BookingInput;
+
+/**
+ * The demo edit decision — pure, so it's testable without sessionStorage. Runs
+ * the SAME conflict check the server does, EXCLUDING the booking being edited
+ * (so it never conflicts with itself), and returns the same result shape. Edits
+ * every field except status (cancel is a separate action).
+ */
+export function evaluateDemoUpdate(store: DemoStore, input: DemoUpdateInput): BookingActionResult {
+  const room = store.rooms.find((r) => r.id === input.roomId);
+  if (!room) return { ok: false, kind: "ServerError", friendly: "That room no longer exists." };
+
+  const target = store.bookings.find((b) => b.id === input.id);
+  if (!target) return { ok: false, kind: "ServerError", friendly: "That booking is gone." };
+
+  const blockers = findConflicts(store.bookings, input.roomId, input.checkIn, input.checkOut, input.id);
+  if (blockers.length > 0) return conflictResult(blockers[0]);
+
+  target.room_id = input.roomId;
+  target.room_name = room.name;
+  target.guest_name = input.guestName;
+  target.guest_phone = input.guestPhone || null;
+  target.total_guests = input.totalGuests ?? null;
+  target.check_in = input.checkIn;
+  target.check_out = input.checkOut;
+  target.total_amount = input.totalAmount ?? null;
+  target.paid_amount = input.paidAmount ?? null;
+  target.source = input.source;
+  return { ok: true, booking: target };
+}
+
+/** Persist a demo edit (or block it on a conflict). Never throws. */
+export function demoUpdate(input: DemoUpdateInput): BookingActionResult {
+  const store = readStore();
+  const result = evaluateDemoUpdate(store, input);
+  if (result.ok) writeStore(store);
+  return result;
 }
 
 /** Apply the same override to the store decision — pure, testable without storage. */

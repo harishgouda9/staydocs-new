@@ -3,7 +3,11 @@ import {
   demoCancel,
   demoCreate,
   demoLoad,
+  demoLoadAll,
+  demoMarkPaid,
+  demoUpdate,
   evaluateDemoCreate,
+  evaluateDemoUpdate,
   resetDemoStore,
   seedStore,
 } from "@/lib/demo-store";
@@ -75,7 +79,91 @@ describe("evaluateDemoCreate — pure decision (no sessionStorage)", () => {
     const seed = seedStore(today);
     const result = evaluateDemoCreate(seed, mk({ roomId: "demo-room-sea", checkIn: today, checkOut: addDays(today, 1) }));
     expect(result.ok).toBe(false);
-    // the seed list is unchanged (pure function)
-    expect(seed.bookings).toHaveLength(3);
+    // the seed list is unchanged (pure function). Seed grew from 3 to 5 in
+    // Phase 5 (added one past + one cancelled booking for the B1 list filters).
+    expect(seed.bookings).toHaveLength(5);
+  });
+});
+
+describe("mark balance paid (B2)", () => {
+  it("sets paid to the total so the balance becomes zero", () => {
+    // Seed: Ravi Kumar (Garden) has a balance — total 5400, paid 2000.
+    const ravi = demoLoadAll().bookings.find((b) => b.guest_name === "Ravi Kumar")!;
+    expect(ravi.total_amount! - (ravi.paid_amount ?? 0)).toBeGreaterThan(0);
+
+    const result = demoMarkPaid(ravi.id);
+    expect(result.ok).toBe(true);
+
+    const reloaded = demoLoadAll().bookings.find((b) => b.id === ravi.id)!;
+    expect(reloaded.paid_amount).toBe(reloaded.total_amount);
+  });
+
+  it("never throws when the booking is gone", () => {
+    const result = demoMarkPaid("does-not-exist");
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("edit re-runs the conflict path, excluding the booking itself (B2 edit)", () => {
+  it("blocks an edit that moves a stay onto an occupied room+dates", () => {
+    // Move Ravi (Garden) onto Sea View for today→+1, which Anita already holds.
+    const seed = seedStore(today);
+    const ravi = seed.bookings.find((b) => b.guest_name === "Ravi Kumar")!;
+    const result = evaluateDemoUpdate(seed, {
+      id: ravi.id,
+      roomId: "demo-room-sea",
+      guestName: ravi.guest_name,
+      checkIn: today,
+      checkOut: addDays(today, 1),
+      source: ravi.source,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.kind).toBe("ConflictError");
+      expect(result.conflict?.guestName).toBe("Anita Desai");
+    }
+  });
+
+  it("allows an edit into a free slot and persists it", () => {
+    const ravi = demoLoadAll().bookings.find((b) => b.guest_name === "Ravi Kumar")!;
+    const result = demoUpdate({
+      id: ravi.id,
+      roomId: ravi.room_id,
+      guestName: ravi.guest_name,
+      checkIn: addDays(today, 20),
+      checkOut: addDays(today, 22),
+      source: ravi.source,
+    });
+    expect(result.ok).toBe(true);
+    const reloaded = demoLoadAll().bookings.find((b) => b.id === ravi.id)!;
+    expect(reloaded.check_in).toBe(addDays(today, 20));
+  });
+
+  it("does not self-conflict when editing a booking on its own dates", () => {
+    const anita = demoLoadAll().bookings.find((b) => b.guest_name === "Anita Desai")!;
+    const result = demoUpdate({
+      id: anita.id,
+      roomId: anita.room_id,
+      guestName: "Anita D",
+      checkIn: anita.check_in,
+      checkOut: anita.check_out,
+      source: anita.source,
+    });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("cancel is a status change, never a delete (F1)", () => {
+  it("keeps the row and flips its status to cancelled", () => {
+    const before = demoLoadAll().bookings;
+    const anita = before.find((b) => b.guest_name === "Anita Desai")!;
+
+    demoCancel(anita.id);
+
+    const after = demoLoadAll().bookings;
+    expect(after).toHaveLength(before.length); // row not removed
+    expect(after.find((b) => b.id === anita.id)!.status).toBe("cancelled");
+    // ...and the active view (Today + conflict engine) no longer sees it.
+    expect(demoLoad().bookings.some((b) => b.id === anita.id)).toBe(false);
   });
 });

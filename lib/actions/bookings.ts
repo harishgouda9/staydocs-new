@@ -194,6 +194,44 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
   return { ok: true, booking: toActiveBooking(updated as BookingRow, room.name) };
 }
 
+/**
+ * Mark a booking's balance fully paid (B2). Sets paid_amount = total_amount. A
+ * null total means nothing is owed, so paid is left untouched. Mirrors
+ * cancelBooking's shape — never throws, returns a serializable result.
+ */
+export async function markBalancePaid(id: string): Promise<BookingActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return authFailure();
+  if (!id) return serverFailure("Missing booking.");
+
+  const supabase = await getServerClient();
+
+  const { data: current } = await supabase
+    .from("bookings")
+    .select(BOOKING_COLUMNS)
+    .eq("id", id)
+    .maybeSingle();
+  if (!current) return serverFailure("That booking is gone.");
+
+  const row = current as BookingRow;
+  // Nothing owed (no total recorded) — return the row unchanged.
+  if (row.total_amount == null) {
+    const roomName = await fetchRoomName(supabase, row.room_id);
+    return { ok: true, booking: toActiveBooking(row, roomName) };
+  }
+
+  const { data: updated, error } = await supabase
+    .from("bookings")
+    .update({ paid_amount: row.total_amount })
+    .eq("id", id)
+    .select(BOOKING_COLUMNS)
+    .single();
+
+  if (error || !updated) return serverFailure("We couldn't update that payment. Please try again.");
+  const roomName = await fetchRoomName(supabase, updated.room_id);
+  return { ok: true, booking: toActiveBooking(updated as BookingRow, roomName) };
+}
+
 /** Cancel a booking — a status change, never a delete (F1). */
 export async function cancelBooking(id: string): Promise<BookingActionResult> {
   const user = await getCurrentUser();

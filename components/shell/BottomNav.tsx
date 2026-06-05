@@ -25,6 +25,11 @@ export function BottomNav() {
   const [addOpen, setAddOpen] = useState(false);
   const { hidden } = useFabVisibility();
 
+  // Detail / sub-screens push over the tabs and show no bottom nav
+  // (03-APP-FLOW §1; B2 booking detail + its edit screen). The list `/bookings`
+  // keeps the nav — only a deeper `/bookings/<id>[/edit]` hides it.
+  if (/^\/bookings\/[^/]+/.test(pathname)) return null;
+
   return (
     <>
       <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto h-nav w-full max-w-[440px] border-t border-hairline bg-surface">

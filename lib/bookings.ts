@@ -54,6 +54,9 @@ export const bookingInputSchema = z
 
 export type BookingInput = z.infer<typeof bookingInputSchema>;
 
+/** Input for editing an existing booking — id plus all mutable fields. */
+export type UpdateBookingInput = BookingInput & { id: string };
+
 /** A room as loaded for the shell, dropdown, and availability math. */
 export interface RoomRow {
   id: string;
