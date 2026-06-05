@@ -1,0 +1,147 @@
+/**
+ * Shared booking contracts — used by BOTH the client (Quick Add form, React
+ * Query mutations, demo store) and the server action. No server-only imports
+ * here, so it is safe to import from Client Components.
+ *
+ * The server action never throws across the RPC boundary (Next redacts thrown
+ * errors in production); instead it returns a serializable `BookingActionResult`
+ * and the client reconstructs a typed `BookingConflictError` via
+ * `unwrapBookingResult`. One conflict shape, rendered identically whether the
+ * block came from the demo store, Layer 2, or Layer 3.
+ */
+import { z } from "zod";
+import { AppError, ConflictError, type AppErrorKind } from "./errors";
+import type { BookingLike } from "./availability";
+import type { BookingSource, BookingStatus } from "./database.types";
+import { formatDateIN } from "./utils";
+
+export const BOOKING_SOURCES = [
+  "walk_in",
+  "call",
+  "direct",
+  "airbnb",
+  "booking",
+  "agoda",
+  "mmt",
+] as const satisfies readonly BookingSource[];
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Validated booking input — the form resolver AND the server re-parse the same
+ * schema (never trust the client; 02-TRD §7). Only guest name + room + dates are
+ * required (F1: add in under 30s); everything else is optional. `source` is kept
+ * required (the form/demo always supply it) so the zod input and output types
+ * line up for `zodResolver` — defaults live in the form's `defaultValues`.
+ */
+export const bookingInputSchema = z
+  .object({
+    clientId: z.string().uuid().optional(),
+    roomId: z.string().uuid("Pick a room."),
+    guestName: z.string().trim().min(1, "Enter the guest's name."),
+    checkIn: z.string().regex(DATE_RE, "Pick a check-in date."),
+    checkOut: z.string().regex(DATE_RE, "Pick a check-out date."),
+    guestPhone: z.string().trim().optional(),
+    totalGuests: z.number().int().positive().optional(),
+    totalAmount: z.number().nonnegative().optional(),
+    paidAmount: z.number().nonnegative().optional(),
+    source: z.enum(BOOKING_SOURCES),
+  })
+  .refine((v) => v.checkOut > v.checkIn, {
+    message: "Check-out has to be after check-in.",
+    path: ["checkOut"],
+  });
+
+export type BookingInput = z.infer<typeof bookingInputSchema>;
+
+/** A room as loaded for the shell, dropdown, and availability math. */
+export interface RoomRow {
+  id: string;
+  name: string;
+  capacity: number;
+  default_price: number;
+}
+
+/**
+ * A non-cancelled booking as rendered on Today and fed to the conflict engine.
+ * Structurally satisfies `BookingLike`. `_pending` marks an optimistic row not
+ * yet confirmed by the server.
+ */
+export interface ActiveBooking {
+  id: string;
+  client_id: string | null;
+  room_id: string;
+  room_name: string;
+  guest_name: string;
+  guest_phone: string | null;
+  total_guests: number | null;
+  check_in: string;
+  check_out: string;
+  total_amount: number | null;
+  paid_amount: number | null;
+  source: BookingSource;
+  status: BookingStatus;
+  _pending?: boolean;
+}
+
+/** Everything Today + the form need from one fetch (real or demo). */
+export interface BookingsData {
+  rooms: RoomRow[];
+  bookings: ActiveBooking[];
+}
+
+/** Details of the booking that blocked a save — drives the conflict banner. */
+export interface ConflictDetails {
+  bookingId: string;
+  roomId: string;
+  guestName: string;
+  checkIn: string;
+  checkOut: string;
+}
+
+/** Serializable outcome of a create/update — safe to return from a server action. */
+export type BookingActionResult =
+  | { ok: true; booking: ActiveBooking }
+  | { ok: false; kind: AppErrorKind; friendly: string; conflict?: ConflictDetails };
+
+/** Friendly, sentence-case conflict copy (04-UIUX-BRIEF §3 — no exclamation). */
+export function conflictCopy(guestName: string, checkIn: string, checkOut: string): string {
+  return `That room is taken ${formatDateIN(checkIn)}–${formatDateIN(checkOut)} by ${guestName}.`;
+}
+
+/** Build the standard conflict failure from the blocking booking. */
+export function conflictResult(blocker: BookingLike): BookingActionResult {
+  return {
+    ok: false,
+    kind: "ConflictError",
+    friendly: conflictCopy(blocker.guest_name, blocker.check_in, blocker.check_out),
+    conflict: {
+      bookingId: blocker.id,
+      roomId: blocker.room_id,
+      guestName: blocker.guest_name,
+      checkIn: blocker.check_in,
+      checkOut: blocker.check_out,
+    },
+  };
+}
+
+/** A ConflictError that also carries the blocking booking for the UI. */
+export class BookingConflictError extends ConflictError {
+  readonly conflict?: ConflictDetails;
+  constructor(friendly: string, conflict?: ConflictDetails) {
+    super(friendly);
+    this.conflict = conflict;
+  }
+}
+
+/**
+ * Turn a server/demo result into the saved booking, or throw the matching typed
+ * error so React Query's `onError` can roll back the optimistic row.
+ */
+export function unwrapBookingResult(result: BookingActionResult): ActiveBooking {
+  if (result.ok) return result.booking;
+  if (result.kind === "ConflictError") {
+    throw new BookingConflictError(result.friendly, result.conflict);
+  }
+  throw new AppError(result.kind, result.friendly);
+}

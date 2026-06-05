@@ -53,6 +53,16 @@ export function nightsBetween(checkIn: DateInput, checkOut: DateInput): number {
   return dayIndex(checkOut) - dayIndex(checkIn);
 }
 
+/**
+ * Add (or subtract) whole days to a "yyyy-MM-dd" date, returning "yyyy-MM-dd".
+ *   addDays("2026-06-05", 1)  -> "2026-06-06"
+ *   addDays("2026-06-05", -1) -> "2026-06-04"
+ */
+export function addDays(date: string, days: number): string {
+  const ms = (dayIndex(date) + days) * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 /** Today's date in IST as a "yyyy-MM-dd" string (matches Postgres `date`). */
 export function todayIST(): string {
   // en-CA renders ISO-style YYYY-MM-DD.

@@ -5,6 +5,69 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 3 — Hero booking + conflict engine (2026-06-05)
+
+> The product. After this phase a human cannot create an overlapping booking from
+> the phone. (No "Phase 2" entry — the app shell that the hero flow needs was
+> built here rather than as a separate phase.)
+
+### What changed
+- **`lib/availability.ts`** — the pure conflict engine. Half-open overlap
+  (`rangesOverlap`: `aIn < bOut && aOut > bIn`), `findConflicts`,
+  `getAvailableRooms`, `firstConflict`, and `isExclusionViolation`/`isUniqueViolation`
+  (classify Postgres 23P01 / 23505). No I/O — the same authority in demo, Layer 1, Layer 2.
+- **`lib/bookings.ts`** — shared client+server contracts: `bookingInputSchema` (zod,
+  re-parsed on the server), `ActiveBooking`/`RoomRow`/`BookingsData`, the serializable
+  `BookingActionResult`, `conflictResult`/`conflictCopy`, and `BookingConflictError` +
+  `unwrapBookingResult` (server returns a result; client reconstructs a typed error).
+- **`lib/actions/bookings.ts`** (`"use server"`) — `createBooking` / `updateBooking` /
+  `cancelBooking`. Layer 2 re-check before write; map the Layer-3 exclusion violation to
+  the same `ConflictError`; `client_id` idempotent replay (F8). Cancel = status change.
+- **`lib/demo-store.ts`** — sessionStorage demo data seeded relative to today; `demoCreate`
+  runs the *same* `findConflicts` so the conflict block works with no server, and never throws.
+- **React Query**: `components/providers/QueryProvider.tsx`, `lib/hooks/useBookingsData.ts`
+  (rooms + non-cancelled current bookings; real or demo), `lib/hooks/useBookingMutations.ts`
+  (optimistic create/cancel with rollback on conflict), `lib/hooks/optimistic.ts` (pure cache
+  transforms, unit-tested), `lib/hooks/keys.ts`.
+- **App shell**: `app/(tabs)/layout.tsx` (QueryProvider + nav, `pb-nav`),
+  `components/shell/BottomNav.tsx` (h-nav 88px, active tab amber, **ink FAB**),
+  `components/sheets/Sheet.tsx` (hand-built bottom sheet), `components/sheets/AddBookingSheet.tsx`
+  (Flow A tiles → Quick Add; OCR/Channel disabled).
+- **Quick Add** (`components/forms/QuickAddForm.tsx`) — guest+room+dates required;
+  available-only room dropdown; live Layer-1 line (sage "Available" / brick "Booked — conflicts
+  with {guest}"); Save disabled on conflict. `components/forms/ConflictBanner.tsx` (3 actions),
+  `components/ui/Select.tsx` (styled native select).
+- **Today (T1)**: `components/today/TodayView.tsx` + `app/(tabs)/today/page.tsx` — real/demo
+  data, skeleton, stats, arrivals/departures, source dots, optimistic "Saving…" rows.
+- **`lib/utils.ts`** — added `addDays`.
+- **Tests**: `__tests__/availability.test.ts`, `optimistic.test.ts`, `demo-store.test.ts`
+  (29 new). **`supabase/tests/0002_concurrent_double_booking.test.sql`** — print-only, two-session
+  proof that 23P01 fires under a real race.
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| Server actions **return** `BookingActionResult`, never throw across the boundary | Next redacts thrown errors in prod; the client rebuilds `BookingConflictError` via `unwrapBookingResult` so optimistic rollback + the banner work |
+| Layer 2 is a SELECT pre-check; **Layer 3 (the exclusion constraint) is the real race guarantee** | A SELECT-then-INSERT is inherently TOCTOU; a single INSERT is its own transaction and the gist exclusion check is atomic. Layer 2 just gives a fast, friendly error + the blocker's details |
+| Pure conflict math takes data as args (not a store) | Same `findConflicts` is the authority in demo (no server), Layer 1, and Layer 2 — one source of truth, fully unit-tested |
+| Optimistic row id == `client_id` | Lines up with the server's idempotent replay (F8); sheet closes on success so the id is never reused |
+| `getAvailableRooms` drives the dropdown; Save disabled on `hasConflict` | Conflicts are usually avoided *before* they happen (Flow A); the banner is the safety net |
+| Rooms + bookings fetched separately, joined in JS | The hand-written `Database` type declares no relationships, so an embedded `rooms(name)` select wouldn't type-check |
+| Bottom-nav active tab = amber, FAB = ink | 04-UIUX-BRIEF roles (amber = active nav; FAB is ink, never amber) |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npx next lint` — clean · `npm run audit:tokens` — clean ·
+  `npm test` — **38/38** · `npm run build` — succeeds (pre-existing Edge `process.version`
+  warning from `@supabase/ssr` in middleware only).
+- DB concurrency proof is **print-only** SQL (vitest has no Postgres) — run `0002_…test.sql`
+  in two SQL-editor sessions; expect Session B to fail with SQLSTATE 23P01.
+
+### Next phase
+Booking detail (B2: mark-paid / edit / cancel UI) and Bookings list (B1); Calendar (C1/C2)
+with `day_overrides` block dates joined into the conflict check; then `0002_channels.sql` (F7).
+
+---
+
 ## Phase 1 — Auth + core schema (2026-06-05)
 
 ### What changed

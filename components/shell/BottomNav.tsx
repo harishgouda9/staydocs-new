@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { CalendarDays, ClipboardList, Home, Plus, Settings } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { AddBookingSheet } from "@/components/sheets/AddBookingSheet";
+
+/**
+ * Bottom nav + center FAB (03-APP-FLOW §1, 04-UIUX-BRIEF). Height 88 (h-nav,
+ * never h-20). Active tab is amber (primary brand); the FAB is ink fill, never
+ * amber. The FAB opens the add-booking sheet.
+ */
+const TABS = [
+  { href: "/today", label: "Today", Icon: Home },
+  { href: "/calendar", label: "Calendar", Icon: CalendarDays },
+  { href: "/bookings", label: "Bookings", Icon: ClipboardList },
+  { href: "/settings", label: "Settings", Icon: Settings },
+] as const;
+
+export function BottomNav() {
+  const pathname = usePathname();
+  const [addOpen, setAddOpen] = useState(false);
+
+  return (
+    <>
+      <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto h-nav w-full max-w-[440px] border-t border-hairline bg-surface">
+        <div className="grid h-full grid-cols-5 items-start pt-2.5">
+          <TabLink {...TABS[0]} active={isActive(pathname, TABS[0].href)} />
+          <TabLink {...TABS[1]} active={isActive(pathname, TABS[1].href)} />
+
+          {/* Center FAB — ink fill, raised above the bar. */}
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              aria-label="Add booking"
+              className="-mt-5 flex h-14 w-14 items-center justify-center rounded-pill bg-ink text-surface shadow-[0_6px_20px_rgba(31,29,27,0.28)] transition-transform active:scale-95"
+            >
+              <Plus size={26} strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <TabLink {...TABS[2]} active={isActive(pathname, TABS[2].href)} />
+          <TabLink {...TABS[3]} active={isActive(pathname, TABS[3].href)} />
+        </div>
+      </nav>
+
+      <AddBookingSheet open={addOpen} onClose={() => setAddOpen(false)} />
+    </>
+  );
+}
+
+function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function TabLink({
+  href,
+  label,
+  Icon,
+  active,
+}: {
+  href: string;
+  label: string;
+  Icon: typeof Home;
+  active: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex flex-col items-center gap-1 text-[11px] font-medium transition-colors",
+        active ? "text-amber" : "text-ink-3 hover:text-ink-2",
+      )}
+    >
+      <Icon size={22} strokeWidth={1.75} />
+      {label}
+    </Link>
+  );
+}

@@ -1,0 +1,68 @@
+"use client";
+
+/**
+ * Loads rooms + current non-cancelled bookings — the single cache the Today
+ * screen renders and the Quick Add conflict engine reads (Layer 1). Real data
+ * (RLS-scoped to the owner) when signed in; the demo store in demo mode.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { getBrowserClient } from "@/lib/supabase";
+import { isDemoMode } from "@/lib/demo-mode";
+import { demoLoad } from "@/lib/demo-store";
+import { todayIST } from "@/lib/utils";
+import type { ActiveBooking, BookingsData, RoomRow } from "@/lib/bookings";
+import type { BookingSource, BookingStatus } from "@/lib/database.types";
+import { bookingKeys } from "./keys";
+
+interface RawBookingRow {
+  id: string;
+  client_id: string | null;
+  room_id: string;
+  guest_name: string;
+  guest_phone: string | null;
+  total_guests: number | null;
+  check_in: string;
+  check_out: string;
+  total_amount: number | null;
+  paid_amount: number | null;
+  source: BookingSource;
+  status: BookingStatus;
+}
+
+async function fetchBookingsData(): Promise<BookingsData> {
+  if (isDemoMode()) return demoLoad();
+
+  const supabase = getBrowserClient();
+  const today = todayIST();
+
+  const [roomsRes, bookingsRes] = await Promise.all([
+    supabase.from("rooms").select("id,name,capacity,default_price").order("name"),
+    supabase
+      .from("bookings")
+      .select(
+        "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status",
+      )
+      .neq("status", "cancelled")
+      .gte("check_out", today)
+      .order("check_in"),
+  ]);
+
+  if (roomsRes.error) throw roomsRes.error;
+  if (bookingsRes.error) throw bookingsRes.error;
+
+  const rooms = (roomsRes.data ?? []) as RoomRow[];
+  const roomName = new Map(rooms.map((r) => [r.id, r.name]));
+  const bookings: ActiveBooking[] = ((bookingsRes.data ?? []) as RawBookingRow[]).map((row) => ({
+    ...row,
+    room_name: roomName.get(row.room_id) ?? "",
+  }));
+
+  return { rooms, bookings };
+}
+
+export function useBookingsData() {
+  return useQuery({
+    queryKey: bookingKeys.active,
+    queryFn: fetchBookingsData,
+  });
+}
