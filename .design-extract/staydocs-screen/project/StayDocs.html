@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>StayDocs — All Screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  body { background: #f1ede6; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="icons.jsx"></script>
+<script type="text/babel" src="shell.jsx"></script>
+<script type="text/babel" src="helpers.jsx"></script>
+<script type="text/babel" src="calendar.jsx"></script>
+<script type="text/babel" src="screens-today.jsx"></script>
+<script type="text/babel" src="screens-calendar.jsx"></script>
+<script type="text/babel" src="screens-bookings.jsx"></script>
+<script type="text/babel" src="screens-sheets.jsx"></script>
+<script type="text/babel" src="screens-ocr.jsx"></script>
+<script type="text/babel" src="screens-channels.jsx"></script>
+<script type="text/babel" src="screens-settings.jsx"></script>
+<script type="text/babel" src="screens-misc.jsx"></script>
+
+<script type="text/babel">
+const { DesignCanvas, DCSection, DCArtboard } = window;
+
+const App = () => {
+  const [routes, setRoutes] = React.useState({});
+
+  const go = (id) => (target) => {
+    setRoutes(r => ({ ...r, [id]: target }));
+  };
+
+  // Maps a screen id -> rendered screen
+  const renderScreen = (id, defaultId) => {
+    const current = routes[id] || defaultId;
+    const ScreenFn = window['Screen_' + current.replace('-', '')];
+    if (ScreenFn) return <ScreenFn go={go(id)} />;
+    return <div className="sd-frame" style={{padding:20}}>Missing: {current}</div>;
+  };
+
+  // Group screens into sections
+  const sections = [
+    {
+      id: 'today', title: 'Today',
+      screens: [
+        { id: 'T1', label: 'T1 — Today (signed in)', def: 'T1' },
+        { id: 'T2', label: 'T2 — Today (demo mode)', def: 'T2' },
+      ],
+    },
+    {
+      id: 'calendar', title: 'Calendar',
+      screens: [
+        { id: 'C1', label: 'C1 — Calendars list', def: 'C1' },
+        { id: 'C2A', label: 'C2 State A — Default', def: 'C2A' },
+        { id: 'C2B', label: 'C2 State B — Selected (available)', def: 'C2B' },
+        { id: 'C2C', label: 'C2 State C — Selected (blocked)', def: 'C2C' },
+        { id: 'C2D', label: 'C2 State D — Multi-drag', def: 'C2D' },
+        { id: 'C3', label: 'C3 — Gantt view', def: 'C3' },
+        { id: 'Y1', label: 'Y1 — Year view', def: 'Y1' },
+        { id: 'DM2', label: 'DM2 — Drag to move', def: 'DM2' },
+        { id: 'DM3', label: 'DM3 — Drag to extend', def: 'DM3' },
+      ],
+    },
+    {
+      id: 'bookings', title: 'Bookings',
+      screens: [
+        { id: 'B1', label: 'B1 — Bookings list', def: 'B1' },
+        { id: 'B2', label: 'B2 — Booking detail', def: 'B2' },
+        { id: 'A1', label: 'A1 — Quick add', def: 'A1' },
+        { id: 'A2', label: 'A2 — Full add', def: 'A2' },
+      ],
+    },
+    {
+      id: 'sheets', title: 'Sheets & Modals',
+      screens: [
+        { id: 'S1', label: 'S1 — FAB action sheet', def: 'S1' },
+        { id: 'S2', label: 'S2 — Channel selector', def: 'S2' },
+        { id: 'M1', label: 'M1 — Sign-in modal', def: 'M1' },
+        { id: 'DM1', label: 'DM1 — Demo limits', def: 'DM1' },
+        { id: 'P1', label: 'P1 — Paywall', def: 'P1' },
+        { id: 'P2', label: 'P2 — Pro active / Manage', def: 'P2' },
+      ],
+    },
+    {
+      id: 'ocr', title: 'OCR (3 stages)',
+      screens: [
+        { id: 'O1a', label: 'O1 stage 1 — Paste / upload', def: 'O1a' },
+        { id: 'O1b', label: 'O1 stage 2 — Reading', def: 'O1b' },
+        { id: 'O1c', label: 'O1 stage 3 — Result', def: 'O1c' },
+      ],
+    },
+    {
+      id: 'channels', title: 'Channels',
+      screens: [
+        { id: 'CS1', label: 'CS1 — Channels', def: 'CS1' },
+        { id: 'CH1a', label: 'CH1 — Paste iCal', def: 'CH1a' },
+        { id: 'CH1b', label: 'CH1 — Map room', def: 'CH1b' },
+        { id: 'CH1c', label: 'CH1 — Success', def: 'CH1c' },
+        { id: 'CH1d', label: 'CH1 — Manage', def: 'CH1d' },
+      ],
+    },
+    {
+      id: 'settings', title: 'Settings',
+      screens: [
+        { id: 'SE1', label: 'SE1 — Settings', def: 'SE1' },
+        { id: 'SELEGAL', label: 'SE-LEGAL — Privacy', def: 'SELEGAL' },
+        { id: 'SEHELP', label: 'SE-HELP — Help', def: 'SEHELP' },
+        { id: 'MP1', label: 'MP1 — Property switcher', def: 'MP1' },
+        { id: 'W1', label: 'W1 — WhatsApp summary', def: 'W1' },
+        { id: 'PR1', label: 'PR1 — Profile (view + edit)', def: 'PR1' },
+      ],
+    },
+    {
+      id: 'notifications', title: 'Notifications & Sync',
+      screens: [
+        { id: 'N1', label: 'N1 — Notifications', def: 'N1' },
+        { id: 'SY1', label: 'SY1 — Manual sync sheet', def: 'SY1' },
+      ],
+    },
+    {
+      id: 'auth', title: 'Auth',
+      screens: [
+        { id: 'L1', label: 'L1 — Login', def: 'L1' },
+        { id: 'L2a', label: 'L2 — Forgot email', def: 'L2a' },
+        { id: 'L2b', label: 'L2 — Email sent', def: 'L2b' },
+      ],
+    },
+  ];
+
+  return (
+    <DesignCanvas title="StayDocs — Mobile App Screens" subtitle="Fully clickable prototype · Tap into any screen to navigate">
+      {sections.map(s => (
+        <DCSection key={s.id} id={s.id} title={s.title}>
+          {s.screens.map(scr => (
+            <DCArtboard key={scr.id} id={scr.id} label={scr.label} width={390} height={844}>
+              {renderScreen(scr.id, scr.def)}
+            </DCArtboard>
+          ))}
+        </DCSection>
+      ))}
+    </DesignCanvas>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

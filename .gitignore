@@ -48,3 +48,6 @@ next-env.d.ts
 agentdb.rvf
 agentdb.rvf.lock
 ruvector.db
+
+# stray Obsidian vault (personal notes, not project code)
+/Staydocs app/

@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "ruflo": {
+      "source": { "source": "github", "repo": "ruvnet/ruflo" }
+    },
+    "claude-plugins-community": {
+      "source": { "source": "github", "repo": "anthropics/claude-plugins-community" }
+    }
+  },
+  "enabledPlugins": {
+    "ruflo-core@ruflo": true,
+    "ruflo-swarm@ruflo": true
+  }
+}
