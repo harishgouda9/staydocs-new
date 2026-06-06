@@ -5,6 +5,104 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 8 — WhatsApp auto-summary (2026-06-06)
+
+> StayDocs now sends each property's staff a daily WhatsApp summary — who's
+> checking in/out today, with payments — from one StayDocs Business number via a
+> BSP (02-TRD §5 sender model). The owner controls on/off, send time, and
+> recipients, and sees a LIVE preview that is byte-for-byte what gets delivered
+> (one body builder feeds both). It's a Pro feature: free users see the preview +
+> an upsell. The daily cron builds each body, sends per recipient with retry ×2,
+> logs every attempt, and raises a `whatsapp_failed` notification on any failure —
+> one bad recipient never crashes the run, and a re-run never double-sends.
+
+### What changed
+- **`supabase/migrations/0005_whatsapp.sql`** (new, print-only): `whatsapp_recipients`
+  (+ unique `(property_id, phone_e164)`), `whatsapp_settings` (one row/property: on-off
+  + send time), `whatsapp_log` (+ partial unique `(property, phone, send_date) where
+  status='sent'` so a re-run skips an already-delivered recipient). Owner-scoped RLS via
+  `owns_property()`; `whatsapp_log` INSERT is **server-only** (no grant for `authenticated`;
+  written by the service role) — the cron path, docs/05 §8. Named 0005 because the planned
+  0004_ocr_whatsapp was already split (OCR shipped as `0004_ocr_usage`).
+- **`lib/whatsapp.ts`** (new, pure, client+server-safe — one source of truth): `buildSummaryBody`
+  (header `{n} check-ins · {m} check-outs today` + a `bookingLine` per arrival then departure,
+  quiet-day fallback), `summaryVariables` (the 3 BSP vars `[property, date, body]`),
+  `renderFullMessage` (rebuilds the approved `WA_TEMPLATE` locally so the preview == sent),
+  `normalizePhoneE164`/`isValidE164` (strict Indian +91), `sendTimeOptions`/`toSendTimeValue`,
+  demo constants. No guest phone/email ever enters the body.
+- **`lib/whatsapp-bsp.ts`** (new, **SERVER ONLY**): the ONLY place `BSP_API_KEY` /
+  `BSP_TEMPLATE_ID` / `BSP_API_URL` are read. `sendWhatsAppTemplate` posts the canonical
+  WhatsApp template-message shape (name + ordered body params, Bearer key, 15s timeout);
+  throws on misconfig/non-2xx; `extractMessageId` reads the varied BSP response shapes.
+- **`lib/whatsapp-send.ts`** (new, server orchestrator, mirrors `lib/ical/sync.ts`): pure
+  `planSummaries` (only enabled + ≥1 active recipient → skips disabled/empty), `sendWithRetry`
+  (×2 with exponential backoff, injectable sleep), `executeSummaryPlan` (send → log every
+  attempt → ONE `whatsapp_failed` notification per property that failed; never throws —
+  persistence behind an injectable `SummarySink` so the failure/retry/notify path is unit-tested
+  with no DB), `supabaseSink` (the real service-role sink; skips a recipient already logged
+  `sent` today), `loadSummaryData` (impure read), `sendDailySummaries` (load → plan → execute).
+- **`lib/actions/whatsapp.ts`** (new, `"use server"`): `setWhatsappEnabled` (Pro re-checked
+  server-side via `current_user_is_pro()` — absent⇒free⇒upsell, like OCR), `setWhatsappSendTime`,
+  `addWhatsappRecipient` (validates the number), `setWhatsappRecipientActive`, `removeWhatsappRecipient`.
+  All return a serializable result, never throw; RLS scopes every write to the owner's property.
+- **`lib/hooks/useWhatsapp.ts`** (new): Pro status + property + settings + recipients + TODAY's
+  relevant bookings (same columns the cron reads) for the preview. Demo mode returns a not-Pro
+  state with the demo bookings so the sales preview still renders (Flow E).
+- **`app/api/whatsapp/send-summaries/route.ts`** (new, nodejs, `Bearer CRON_SECRET`,
+  service-role client). **`vercel.json`**: cron `30 2 * * *` = 02:30 UTC = 08:00 IST (daily, Hobby-OK).
+- **UI** (`components/whatsapp/`): `WhatsappScreen` (container — staged toggle+time saved together
+  via Save; recipients apply immediately; flash), `WhatsappPanel` (presentational — Pro→controls,
+  free/demo→`ProUpsell`; hand-built Toggle), `SummaryPreview` (renders `renderFullMessage`).
+  `app/(tabs)/settings/whatsapp/page.tsx`; Settings adds the WA row; `BottomNav` hides the nav on
+  `/settings/whatsapp`.
+- **`lib/database.types.ts`**: added the 3 whatsapp tables (`current_user_is_pro` was already declared).
+- **Tests** (+26): `whatsapp.test.ts` (exact line/header format, breakfast, pending clamp, quiet day,
+  preview==sent via `renderFullMessage`, phone normalisation, send-time options), `whatsapp-send.test.ts`
+  (`planSummaries` skips disabled/empty; `sendWithRetry` 1/2/3-attempt cases + backoff sleeps;
+  `executeSummaryPlan` logs sent / forced-failure logs+retries+notifies / already-sent skip /
+  one bad recipient doesn't stop others), `WhatsappPanel.test.tsx` (free→upsell, Pro→controls,
+  preview renders).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| One pure `buildSummaryBody`/`summaryVariables` feeds BOTH the preview and the cron | "Preview matches sent" is true by construction, not by duplicated formatting (03-APP-FLOW Flow D) |
+| `renderFullMessage` rebuilds the approved template locally | The recipient sees template+vars; the preview shows the identical text without calling the BSP |
+| Orchestrator split: pure `planSummaries` + `sendWithRetry` + `executeSummaryPlan(sink)` | Skip-logic, retry/backoff, and log/notify are each unit-tested with a fake sink + stub sender — no live DB or BSP (mirrors the iCal `planImport`/`syncChannel` split) |
+| BSP key isolated to `lib/whatsapp-bsp.ts` (server-only), reached only via the orchestrator + route | Reviewer-provable: no `"use client"` file imports it, so the key can't enter the client bundle (02-TRD §8) |
+| Pro-gated at the action (re-checked) AND hidden in the UI | Never trust the client; the cron trusts only `enabled`, which only a Pro can set true |
+| Partial unique `whatsapp_log (property, phone, date) where status='sent'` + `alreadySent` skip | A re-run (or a double cron) never double-sends or double-bills (₹/message); failed rows can retry tomorrow |
+| One `whatsapp_failed` notification per property per run (not per recipient) | Surfaces the problem without spamming the owner when several numbers fail |
+| Single daily cron at 08:00 IST sends all enabled properties | Per-property `send_time_local` is stored (and shown) but v1 fires once; bucketed times need Vercel Pro (02-TRD §5) |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npx next lint` — clean · `npm run audit:tokens` — clean ·
+  `npm test` — **165 passed / 1 skipped** (the OCR opt-in real-scan; +26 new) ·
+  `npm run build` — succeeds (`/api/whatsapp/send-summaries` dynamic; `/settings/whatsapp` renders;
+  pre-existing Edge `process.version` warning from `@supabase/ssr` in middleware only).
+- **Reviewer**: BSP key read only in the server-only BSP module (grep-confirmed, not imported by any
+  client file); feature Pro-gated in the UI and re-checked in `setWhatsappEnabled`; `whatsapp_log`
+  INSERT server-only (no `authenticated` grant).
+- **Tester (pure)**: forced BSP failure → 3 attempts, one `failed` log, one notification; success →
+  `sent` log; disabled/empty properties skipped; already-sent recipient skipped.
+
+### Owner action (before this works live)
+- Paste **`supabase/migrations/0005_whatsapp.sql`** into the Supabase SQL editor.
+- 2–3 days early: register the StayDocs number with a BSP (AiSensy/Interakt/WATI) and get ONE
+  Utility template approved with `{{1}}`=property, `{{2}}`=date, `{{3}}`=multi-line body (02-TRD §5).
+- Add env (server-only, never committed): **`BSP_API_URL`**, **`BSP_API_KEY`**, **`BSP_TEMPLATE_ID`**
+  (optional `BSP_TEMPLATE_LANG`, default `en`), and ensure **`CRON_SECRET`** + **`SUPABASE_SERVICE_ROLE_KEY`** are set.
+- The toggle stays off / everyone sees the upsell until the billing migration (0003) ships
+  `current_user_is_pro()` — same Pro-detection no-op as OCR. To smoke-test before billing, flip a
+  `whatsapp_settings.enabled` row + add a recipient in SQL, then `GET /api/whatsapp/send-summaries`
+  with `Authorization: Bearer <CRON_SECRET>`.
+
+### Next phase
+Billing/paywall (`0003_billing_notifs.sql` + Razorpay + PAY) so the Pro gate (OCR cap + WhatsApp
+toggle) goes live; Notifications drawer (NOTE) reading `notifications` (now incl. `whatsapp_failed`).
+
+---
+
 ## Phase 7 — Two-way iCal sync (import + export) (2026-06-06)
 
 > StayDocs now syncs both directions with the OTAs over iCal feeds only — no paid

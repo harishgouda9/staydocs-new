@@ -1,0 +1,160 @@
+"use client";
+
+/**
+ * WhatsApp settings data (WA screen) — Pro status, the owner's property, settings,
+ * recipients, and TODAY's relevant bookings for the live preview. The preview is
+ * built from the same columns + the same `buildSummaryBody` the cron uses, so what
+ * the owner previews is exactly what gets sent.
+ *
+ * Demo mode never touches these tables (docs/05 §8); it returns a not-Pro state
+ * with the demo bookings so the sales preview still renders (03-APP-FLOW Flow E).
+ */
+import { useQuery } from "@tanstack/react-query";
+import { getBrowserClient } from "@/lib/supabase";
+import { isDemoMode } from "@/lib/demo-mode";
+import { demoLoad } from "@/lib/demo-store";
+import { todayIST } from "@/lib/utils";
+import {
+  WA_DEFAULT_SEND_TIME,
+  WA_DEMO_PROPERTY,
+  WA_TIMEZONE,
+  toSendTimeValue,
+  type SummaryBooking,
+  type WaRecipient,
+  type WaSettings,
+} from "@/lib/whatsapp";
+
+export interface WhatsappData {
+  demo: boolean;
+  isPro: boolean;
+  propertyId: string | null;
+  propertyName: string;
+  settings: WaSettings;
+  recipients: WaRecipient[];
+  /** Today's arrivals + departures, for the preview. */
+  bookings: SummaryBooking[];
+}
+
+export const whatsappKeys = {
+  all: ["whatsapp"] as const,
+};
+
+const DEFAULT_SETTINGS: WaSettings = {
+  enabled: false,
+  send_time_local: WA_DEFAULT_SEND_TIME,
+  timezone: WA_TIMEZONE,
+};
+
+async function isProUser(): Promise<boolean> {
+  try {
+    const { data, error } = await getBrowserClient().rpc("current_user_is_pro");
+    if (error) return false;
+    return data === true;
+  } catch {
+    return false;
+  }
+}
+
+function demoData(today: string): WhatsappData {
+  const { bookings } = demoLoad(today);
+  return {
+    demo: true,
+    isPro: false,
+    propertyId: null,
+    propertyName: WA_DEMO_PROPERTY,
+    settings: { ...DEFAULT_SETTINGS },
+    recipients: [],
+    bookings: bookings.map((b) => ({
+      guest_name: b.guest_name,
+      total_guests: b.total_guests,
+      room_name: b.room_name,
+      check_in: b.check_in,
+      check_out: b.check_out,
+      total_amount: b.total_amount,
+      paid_amount: b.paid_amount,
+    })),
+  };
+}
+
+async function fetchWhatsappData(): Promise<WhatsappData> {
+  const today = todayIST();
+  if (isDemoMode()) return demoData(today);
+
+  const supabase = getBrowserClient();
+  const isPro = await isProUser();
+
+  const { data: property } = await supabase
+    .from("properties")
+    .select("id,name")
+    .order("created_at")
+    .limit(1)
+    .maybeSingle();
+
+  if (!property) {
+    return {
+      demo: false,
+      isPro,
+      propertyId: null,
+      propertyName: "Your property",
+      settings: { ...DEFAULT_SETTINGS },
+      recipients: [],
+      bookings: [],
+    };
+  }
+
+  const [settingsRes, recipientsRes, roomsRes] = await Promise.all([
+    supabase.from("whatsapp_settings").select("enabled,send_time_local,timezone").eq("property_id", property.id).maybeSingle(),
+    supabase
+      .from("whatsapp_recipients")
+      .select("id,name,phone_e164,active")
+      .eq("property_id", property.id)
+      .order("created_at"),
+    supabase.from("rooms").select("id,name").eq("property_id", property.id),
+  ]);
+
+  const rooms = roomsRes.data ?? [];
+  const roomById = new Map(rooms.map((r) => [r.id, r.name]));
+  const roomIds = rooms.map((r) => r.id);
+
+  let bookings: SummaryBooking[] = [];
+  if (roomIds.length > 0) {
+    const { data } = await supabase
+      .from("bookings")
+      .select("room_id,guest_name,total_guests,check_in,check_out,total_amount,paid_amount,complimentary_breakfast,status")
+      .in("room_id", roomIds)
+      .neq("status", "cancelled")
+      .or(`check_in.eq.${today},check_out.eq.${today}`);
+    bookings = (data ?? []).map((b) => ({
+      guest_name: b.guest_name,
+      total_guests: b.total_guests,
+      room_name: roomById.get(b.room_id) ?? "—",
+      check_in: b.check_in,
+      check_out: b.check_out,
+      total_amount: b.total_amount,
+      paid_amount: b.paid_amount,
+      complimentary_breakfast: b.complimentary_breakfast,
+    }));
+  }
+
+  const settings: WaSettings = settingsRes.data
+    ? {
+        enabled: settingsRes.data.enabled,
+        send_time_local: toSendTimeValue(settingsRes.data.send_time_local),
+        timezone: settingsRes.data.timezone ?? WA_TIMEZONE,
+      }
+    : { ...DEFAULT_SETTINGS };
+
+  return {
+    demo: false,
+    isPro,
+    propertyId: property.id,
+    propertyName: property.name,
+    settings,
+    recipients: (recipientsRes.data ?? []) as WaRecipient[],
+    bookings,
+  };
+}
+
+export function useWhatsappData() {
+  return useQuery({ queryKey: whatsappKeys.all, queryFn: fetchWhatsappData });
+}

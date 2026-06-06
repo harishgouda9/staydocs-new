@@ -225,6 +225,68 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
+      whatsapp_recipients: {
+        Row: {
+          id: string;
+          property_id: string;
+          name: string | null;
+          phone_e164: string;
+          active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          name?: string | null;
+          phone_e164: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_recipients"]["Insert"]>;
+        Relationships: [];
+      };
+      whatsapp_settings: {
+        Row: {
+          property_id: string;
+          enabled: boolean;
+          send_time_local: string;
+          timezone: string;
+          updated_at: string;
+        };
+        Insert: {
+          property_id: string;
+          enabled?: boolean;
+          send_time_local?: string;
+          timezone?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_settings"]["Insert"]>;
+        Relationships: [];
+      };
+      whatsapp_log: {
+        Row: {
+          id: string;
+          property_id: string;
+          recipient_phone: string;
+          send_date: string;
+          status: string;
+          provider_message_id: string | null;
+          error: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          recipient_phone: string;
+          send_date: string;
+          status: string;
+          provider_message_id?: string | null;
+          error?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_log"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
