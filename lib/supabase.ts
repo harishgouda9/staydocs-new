@@ -12,7 +12,7 @@
  * in .env.local.
  */
 import { createBrowserClient, createServerClient } from "@supabase/ssr";
-import type { SupabaseClient, User, Session } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient, type User, type Session } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
 
 export type TypedSupabaseClient = SupabaseClient<Database>;
@@ -65,6 +65,28 @@ export async function getServerClient(): Promise<TypedSupabaseClient> {
         }
       },
     },
+  });
+}
+
+// ── Service-role client (server-only, bypasses RLS) ───────────────────────────
+/**
+ * Privileged client for trusted server work that has NO user session — the iCal
+ * sync cron writing imported bookings, sync_conflicts, and notifications across
+ * owners (docs/05 §8: those tables are server-insert only). NEVER import this
+ * into client code; it reads SUPABASE_SERVICE_ROLE_KEY (server-only secret,
+ * 02-TRD §8). Callers must scope every query by property/owner themselves, since
+ * this key ignores Row-Level Security.
+ */
+export function getServiceRoleClient(): TypedSupabaseClient {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) {
+    throw new Error(
+      "Missing service-role env. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (server-only).",
+    );
+  }
+  return createClient<Database>(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
   });
 }
 

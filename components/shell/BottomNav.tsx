@@ -26,9 +26,9 @@ export function BottomNav() {
   const { hidden } = useFabVisibility();
 
   // Detail / sub-screens push over the tabs and show no bottom nav
-  // (03-APP-FLOW §1; B2 booking detail + its edit screen). The list `/bookings`
-  // keeps the nav — only a deeper `/bookings/<id>[/edit]` hides it.
-  if (/^\/bookings\/[^/]+/.test(pathname)) return null;
+  // (03-APP-FLOW §1; B2 booking detail + its edit screen, CH channels). The list
+  // `/bookings` and `/settings` keep the nav — only a deeper sub-screen hides it.
+  if (/^\/(bookings\/[^/]+|settings\/channels)/.test(pathname)) return null;
 
   return (
     <>

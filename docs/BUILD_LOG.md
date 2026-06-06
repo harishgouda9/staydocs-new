@@ -5,6 +5,106 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 7 — Two-way iCal sync (import + export) (2026-06-06)
+
+> StayDocs now syncs both directions with the OTAs over iCal feeds only — no paid
+> channel manager, no OTA API keys. IMPORT pulls Airbnb/Booking/Agoda/MMT bookings
+> onto the calendar (idempotent on the OTA UID); an overlap that the exclusion
+> constraint forbids is captured as a `sync_conflicts` row + a `sync_error`
+> notification, never dropped or crashed. EXPORT serves a public, tokenized,
+> PII-free `…/export/<token>.ics` feed (`SUMMARY:Unavailable` only) that OTAs pull
+> to block your dates. Handles per-room AND room-type listings, with echo
+> prevention so a booking never bounces back to its origin OTA.
+
+### What changed
+- **`supabase/migrations/0002_channels.sql`** (new, print-only): `channels` (incl. a
+  per-channel `export_token` for the echo-safe feed; `room_mapping` jsonb =
+  `{mode, room_ids}`), `sync_conflicts` (+ partial unique index on `(channel_id,
+  incoming_uid) where status='open'` so re-syncs don't pile up duplicates),
+  `notifications` (defined here because import raises one; 0003 re-declares with
+  `if not exists`). Owner-scoped RLS via `owns_property()`; `sync_conflicts` /
+  `notifications` are **server-insert only** (written by the service role).
+- **`lib/ical/channels.ts`** (new, pure, client+server-safe): `OTA_TYPES`/`OTA_META`
+  (labels, muted dot tokens, per-OTA import + export step guides), `EXPORT_LATENCY_NOTE`
+  (the honest 1–4h caveat), `parseRoomMapping`/`buildRoomMapping` (camelCase in
+  memory ↔ snake_case `room_ids` in jsonb), `channelSyncState`, `syncedAgo`.
+- **`lib/ical/export.ts`** (new, pure): **privacy is structural** — every function takes
+  only occupancy facts (id + dates + source), never a guest field; the only SUMMARY
+  emitted is the literal "Unavailable". `roomOccupancy` (per-booking + per-block
+  VEVENTs, stable `booking-{id}` / `block-{id}` UIDs), `roomTypeOccupancy` (a night
+  is busy only when ALL N rooms are full → merged ranges, `unavail-{date}` UIDs),
+  `buildICalFeed` (RFC-5545: CRLF, 75-octet folding, `DTSTART;VALUE=DATE`).
+- **`lib/ical/import.ts`** (new, pure): `planImport(events, existing, mapping, channelType)`
+  → `{inserts, updates, skips, conflicts}` with NO I/O. Idempotent (keyed UID match →
+  skip / update), room-type **distribution** (places an arrival in any free room of
+  the set; conflict only when all N full), `reservationKey` = `channelType:uid`.
+- **`lib/ical/parse.ts`** (new, SERVER ONLY): node-ical wrapper. `icalDateToYMD` reads
+  **local** Y/M/D for `dateOnly` dates (node-ical builds VALUE=DATE as local midnight);
+  `fetchAndParseFeed` (15s timeout, 5 MB cap, validates `BEGIN:VCALENDAR`).
+- **`lib/ical/sync.ts`** (new, SERVER ONLY): `syncChannel` fetches → plans → executes with
+  the **service-role** client (insert/update imported bookings tagged with the channel
+  source; `captureConflict` writes one `sync_conflicts` row + one `sync_error`
+  notification per new clash); stamps `last_synced_at` / `sync_error`. `syncAllChannels`
+  = the cron path. Never throws — a feed failure is recorded on the channel.
+- **`lib/supabase.ts`**: added `getServiceRoleClient()` (reads `SUPABASE_SERVICE_ROLE_KEY`,
+  server-only, RLS-bypassing — for cron writes + the public export read).
+- **`lib/actions/channels.ts`** (new, `"use server"`): `connectChannel` (validates, checks
+  room ownership via RLS, inserts, runs first sync), `syncChannelNow`, `setChannelAutoSync`,
+  `disconnectChannel`, `rotateChannelExportToken`, `rotateRoomExportToken` — all return a
+  serializable `ChannelActionResult`, never throw.
+- **Routes**: `app/api/ical/export/[token]/route.ts` (PUBLIC, nodejs, resolves a channel
+  OR room token, selects occupancy-only columns, `text/calendar`, 5-min CDN cache);
+  `app/api/ical/sync/route.ts` (owner "sync now"); `app/api/ical/sync-all/route.ts`
+  (cron, `Authorization: Bearer ${CRON_SECRET}`).
+- **UI** (`components/channels/`): `ChannelsScreen` (CS1 — conflicts → connected sites →
+  per-room export links, demo soft-state), `ConnectChannelFlow` (pick OTA → paste link →
+  map to one room or a room type → test & connect), `ChannelCard` (status, auto-sync
+  toggle, sync now, echo-safe paste link, disconnect, rotate), `ExportLinkCard` (copy +
+  guides + latency note + rotate), `SyncConflictCard`, `SourceDot`. Hook
+  `lib/hooks/useChannels.ts`. Wired at `app/(tabs)/settings/channels/page.tsx`; Settings
+  links to it; `BottomNav` hides the nav on `/settings/channels` (a sub-screen).
+- **`next.config.js`**: `serverComponentsExternalPackages: ["node-ical"]` (bundling node-ical
+  crashes the build with `o.BigInt is not a function`). **`vercel.json`**: cron
+  `0 3 * * *` (daily on Hobby; every-30-min needs Vercel Pro — 02-TRD §5B). **`middleware.ts`**:
+  excludes `/api/ical/export` from the matcher (public, must stay fast + cacheable).
+- **`lib/database.types.ts`**: added `channels`, `sync_conflicts`, `notifications`.
+- **Tests**: `__tests__/ical-export.test.ts` (PII gate: feed never carries a guest name
+  even when handed one; valid VEVENT/VALUE=DATE/UIDs; echo exclusion; room-type blocks
+  only when all N full) + `__tests__/ical-import.test.ts` (overlap → conflict with blocker
+  id; idempotent re-sync skip; date-move update; room-type distribution; helpers). 17 new.
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| Import is a **pure planner** (`planImport`) + a thin executor (`syncChannel`) | The conflict/idempotency/distribution logic is fully unit-tested without a live DB; the DB exclusion constraint is the final race guard, mapped to a `sync_conflicts` capture |
+| Export builders take **occupancy-only** shapes (no guest fields) and the route selects only occupancy columns | PII can't reach the public feed even by accident — provable by the reviewer and asserted in tests |
+| Per-**channel** `export_token` (not only the room token) | Echo prevention + room-type aggregation need to know which OTA the feed is for; the room's generic `ical_export_token` stays for simple per-room sharing |
+| `room_mapping = {mode, room_ids}`; single room forced to `"room"` | One jsonb handles both per-room (1 room) and room-type (N rooms) listings |
+| Service-role client for all sync writes | Cron has no user session, and `sync_conflicts`/`notifications` are server-insert only (docs/05 §8) |
+| One open `sync_conflicts` per `(channel, uid)` + alert only on a NEW row | A daily re-sync must not duplicate rows or re-spam the owner |
+| `node-ical` externalized + isolated to the import path | Bundling breaks the build; export uses a hand-written generator with zero deps |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npm run build` — succeeds (all 3 iCal routes + `/settings/channels`;
+  pre-existing Edge `process.version` warning from `@supabase/ssr` in middleware only) ·
+  `npm run audit:tokens` — clean · `npm test` — **139 passed / 1 skipped** (17 new).
+- **Reviewer (PII)**: export route selects occupancy columns only; `export.ts` references no
+  guest field; test proves the feed omits a name/phone/amount even when supplied.
+- **Tester (overlap)**: `planImport` of an overlapping event yields a `conflict` (not drop/crash)
+  carrying the blocking booking id; `syncChannel.captureConflict` turns that into a
+  `sync_conflicts` row + a `sync_error` notification.
+
+### Owner action (before this works live)
+- Paste **`supabase/migrations/0002_channels.sql`** into the Supabase SQL editor.
+- Add env: **`SUPABASE_SERVICE_ROLE_KEY`** (server-only) and **`CRON_SECRET`** in `.env.local` + Vercel.
+- Import on Vercel **Hobby** runs daily; export needs no cron (OTAs pull it). Every-30-min import = Pro.
+
+### Next phase
+WhatsApp daily summary (F-D) + `0004` WhatsApp tables; Razorpay paywall (PAY) + `0003` billing/notifs;
+Notifications drawer (NOTE) reading the `notifications` table this phase added.
+
+---
+
 ## Phase 6 — Functional OCR (2026-06-06)
 
 > "From screenshot" now actually reads a booking. A compressed image goes to one

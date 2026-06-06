@@ -1,9 +1,29 @@
-// Placeholder so routing works. Real Settings (S1) built later.
+import Link from "next/link";
+import { CalendarSync, ChevronRight } from "lucide-react";
+
+// Settings (S1) — placeholder shell. Real account/support sections land later;
+// the calendar-sync row (CH, 03-APP-FLOW Flow F) is live.
 export default function SettingsPage() {
   return (
     <main className="mx-auto flex w-full max-w-[440px] flex-col gap-4 px-6 py-8">
       <h1 className="text-[22px] font-semibold text-ink">Settings</h1>
       <p className="text-[14px] text-ink-2">Account, integrations, and support will live here.</p>
+
+      <nav className="mt-2 overflow-hidden rounded-card border border-hairline bg-surface">
+        <Link
+          href="/settings/channels"
+          className="flex items-center gap-3 px-4 py-4 hover:bg-surface-muted"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-pill bg-sage-bg text-sage">
+            <CalendarSync size={18} strokeWidth={1.75} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium text-ink">Keep my online calendars in sync</span>
+            <span className="block text-[13px] text-ink-2">Airbnb, Booking.com, Agoda, MakeMyTrip</span>
+          </span>
+          <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-ink-3" />
+        </Link>
+      </nav>
     </main>
   );
 }

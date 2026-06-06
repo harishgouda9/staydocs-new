@@ -138,6 +138,93 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["ocr_usage"]["Insert"]>;
         Relationships: [];
       };
+      channels: {
+        Row: {
+          id: string;
+          property_id: string;
+          channel_type: BookingSource;
+          ical_url: string;
+          // { mode: "room" | "room_type"; room_ids: string[] }
+          room_mapping: Record<string, unknown>;
+          export_token: string;
+          last_synced_at: string | null;
+          sync_error: string | null;
+          auto_sync_enabled: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          channel_type: BookingSource;
+          ical_url: string;
+          room_mapping?: Record<string, unknown>;
+          export_token?: string;
+          last_synced_at?: string | null;
+          sync_error?: string | null;
+          auto_sync_enabled?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["channels"]["Insert"]>;
+        Relationships: [];
+      };
+      sync_conflicts: {
+        Row: {
+          id: string;
+          property_id: string;
+          channel_id: string | null;
+          room_id: string | null;
+          incoming_uid: string | null;
+          incoming_guest: string | null;
+          incoming_check_in: string | null;
+          incoming_check_out: string | null;
+          conflicting_booking_id: string | null;
+          status: string;
+          raw_event: Record<string, unknown> | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          channel_id?: string | null;
+          room_id?: string | null;
+          incoming_uid?: string | null;
+          incoming_guest?: string | null;
+          incoming_check_in?: string | null;
+          incoming_check_out?: string | null;
+          conflicting_booking_id?: string | null;
+          status?: string;
+          raw_event?: Record<string, unknown> | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["sync_conflicts"]["Insert"]>;
+        Relationships: [];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          owner_id: string;
+          type: string;
+          title: string;
+          body: string | null;
+          related_entity_id: string | null;
+          related_entity_type: string | null;
+          read: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          type: string;
+          title: string;
+          body?: string | null;
+          related_entity_id?: string | null;
+          related_entity_type?: string | null;
+          read?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

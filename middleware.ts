@@ -55,6 +55,9 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Run on app routes only; skip static assets, image optimizer, and favicon.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Run on app routes only; skip static assets, image optimizer, favicon, and the
+  // PUBLIC tokenized iCal export feed (no session — it must stay fast + cacheable).
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|api/ical/export|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+  ],
 };
