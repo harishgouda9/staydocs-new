@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, CalendarSync, Image as ImageIcon, UserPlus, Zap } from "lucide-react";
 import { Sheet } from "@/components/sheets/Sheet";
 import { QuickAddForm } from "@/components/forms/QuickAddForm";
 
 /**
  * Add-booking sheet (03-APP-FLOW Flow A, ADD). The FAB opens it. The walk-in and
- * quick-add tiles lead to the Quick Add form; the screenshot (OCR) and channel
- * tiles are later phases, shown disabled so the flow reads true.
+ * quick-add tiles lead to the Quick Add form; "From screenshot" pushes to the OCR
+ * flow (Flow C); the channel tile is a later phase, shown disabled so the flow reads true.
  */
 export interface AddBookingSheetProps {
   open: boolean;
@@ -18,12 +19,18 @@ export interface AddBookingSheetProps {
 type Step = "choose" | "quickadd";
 
 export function AddBookingSheet({ open, onClose }: AddBookingSheetProps) {
+  const router = useRouter();
   const [step, setStep] = useState<Step>("choose");
 
   const close = () => {
     onClose();
     // Reset to the tile chooser after the close animation.
     setTimeout(() => setStep("choose"), 250);
+  };
+
+  const openScreenshot = () => {
+    close();
+    router.push("/bookings/from-screenshot");
   };
 
   return (
@@ -58,7 +65,12 @@ export function AddBookingSheet({ open, onClose }: AddBookingSheetProps) {
             hint="Direct or phone"
             onClick={() => setStep("quickadd")}
           />
-          <Tile icon={<ImageIcon size={22} strokeWidth={1.75} />} label="From screenshot" hint="Coming soon" disabled />
+          <Tile
+            icon={<ImageIcon size={22} strokeWidth={1.75} />}
+            label="From screenshot"
+            hint="Read a booking"
+            onClick={openScreenshot}
+          />
           <Tile icon={<CalendarSync size={22} strokeWidth={1.75} />} label="Connect channel" hint="Coming soon" disabled />
         </div>
       ) : (

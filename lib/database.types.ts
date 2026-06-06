@@ -122,11 +122,31 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["day_overrides"]["Insert"]>;
         Relationships: [];
       };
+      ocr_usage: {
+        Row: {
+          id: string;
+          owner_id: string;
+          month: string;
+          scan_count: number;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          month: string;
+          scan_count?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["ocr_usage"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
       owns_property: { Args: { p_property_id: string }; Returns: boolean };
       owns_room: { Args: { p_room_id: string }; Returns: boolean };
+      // Atomic per-month scan increment (0004_ocr_usage.sql). Returns the new count.
+      increment_ocr_usage: { Args: Record<string, never>; Returns: number };
+      // Pro check — ships with the billing migration (0003); absent until then.
+      current_user_is_pro: { Args: Record<string, never>; Returns: boolean };
     };
     Enums: {
       booking_status: BookingStatus;

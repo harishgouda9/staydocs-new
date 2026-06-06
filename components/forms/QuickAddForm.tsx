@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, CircleCheck } from "lucide-react";
@@ -25,27 +25,61 @@ import { addDays, formatDateIN, nightsBetween, todayIST } from "@/lib/utils";
 /** Optional → number; "" becomes undefined so the schema sees no value, not NaN. */
 const toNumber = (v: unknown) => (v === "" || v == null ? undefined : Number(v));
 
+/** The three hero sources (walk-in flow). */
 const SOURCE_OPTIONS: SelectOption[] = [
   { value: "walk_in", label: "Walk-in" },
   { value: "call", label: "Phone call" },
   { value: "direct", label: "Direct" },
 ];
 
+/** All sources incl. OTAs — used when reviewing a screenshot read (Flow C). */
+const ALL_SOURCE_OPTIONS: SelectOption[] = [
+  ...SOURCE_OPTIONS,
+  { value: "airbnb", label: "Airbnb" },
+  { value: "booking", label: "Booking.com" },
+  { value: "agoda", label: "Agoda" },
+  { value: "mmt", label: "MakeMyTrip" },
+];
+
 export interface QuickAddFormProps {
   /** Called after a booking saves — the sheet closes and Today shows the card. */
   onSaved: () => void;
+  /** Prefilled values (OCR review / manual fallback). Required fields fall back to sensible defaults. */
+  prefill?: Partial<BookingInput>;
+  /** Form field keys (guestName/checkIn/…/roomId) to flag with an amber dot. */
+  lowConfidence?: string[];
+  /** OCR room text to fuzzy-match to one of the owner's rooms on load. */
+  roomHint?: string;
+  /** Offer all sources (incl. OTAs) — true for a screenshot review. */
+  allSources?: boolean;
+  /** Show the phone/guests/amount fields expanded (a review screen wants them visible). */
+  expandDetails?: boolean;
+  /** Submit button label. Defaults to "Add booking". */
+  submitLabel?: string;
 }
 
 /**
- * Quick Add — the hero flow (03-APP-FLOW Flow A, F1). Required: guest + room +
- * dates. The room dropdown shows only AVAILABLE rooms for the chosen dates, and
- * a live line (Layer 1) confirms availability or names the blocking guest. Save
- * is disabled on a conflict; the server (Layer 2/3) is the final authority.
+ * Quick Add — the hero flow (03-APP-FLOW Flow A, F1) and the shared booking form
+ * behind OCR review + manual fallback (Flow C). Required: guest + room + dates.
+ * The room dropdown shows only AVAILABLE rooms for the chosen dates, and a live
+ * line (Layer 1) confirms availability or names the blocking guest. Save is
+ * disabled on a conflict; the server (Layer 2/3) is the final authority — so a
+ * screenshot read saves through the exact same conflict-checked path.
  */
-export function QuickAddForm({ onSaved }: QuickAddFormProps) {
+export function QuickAddForm({
+  onSaved,
+  prefill,
+  lowConfidence,
+  roomHint,
+  allSources = false,
+  expandDetails = false,
+  submitLabel = "Add booking",
+}: QuickAddFormProps) {
   const { data, isLoading } = useBookingsData();
   const create = useCreateBooking();
-  const rooms = data?.rooms ?? [];
+  // Memoised so the roomHint effect's deps are stable (a fresh `?? []` each render
+  // would otherwise re-run it every render).
+  const rooms = useMemo(() => data?.rooms ?? [], [data?.rooms]);
   const bookings = data?.bookings ?? [];
   const blockedByRoom = blockedDatesByRoom(data?.overrides ?? []);
 
@@ -56,6 +90,10 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const roomRef = useRef<HTMLSelectElement>(null);
   const checkInRef = useRef<HTMLInputElement>(null);
+  const matchedRoomHint = useRef(false);
+
+  const flagged = (key: string) => lowConfidence?.includes(key) ?? false;
+  const sourceOptions = allSources ? ALL_SOURCE_OPTIONS : SOURCE_OPTIONS;
 
   const {
     register,
@@ -67,17 +105,34 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
     resolver: zodResolver(bookingInputSchema),
     defaultValues: {
       clientId,
-      roomId: "",
-      guestName: "",
-      checkIn: today,
-      checkOut: addDays(today, 1),
-      source: "walk_in",
+      roomId: prefill?.roomId ?? "",
+      guestName: prefill?.guestName ?? "",
+      checkIn: prefill?.checkIn ?? today,
+      checkOut: prefill?.checkOut ?? addDays(today, 1),
+      guestPhone: prefill?.guestPhone,
+      totalGuests: prefill?.totalGuests,
+      totalAmount: prefill?.totalAmount,
+      paidAmount: prefill?.paidAmount,
+      source: prefill?.source ?? "walk_in",
     },
   });
 
   const roomId = watch("roomId");
   const checkIn = watch("checkIn");
   const checkOut = watch("checkOut");
+
+  // Best-effort: preselect the room whose name matches the OCR room hint.
+  useEffect(() => {
+    if (matchedRoomHint.current || roomId || !roomHint || rooms.length === 0) return;
+    const hint = roomHint.toLowerCase();
+    const match = rooms.find(
+      (r) => r.name.toLowerCase().includes(hint) || hint.includes(r.name.toLowerCase()),
+    );
+    if (match) {
+      matchedRoomHint.current = true;
+      setValue("roomId", match.id);
+    }
+  }, [roomHint, roomId, rooms, setValue]);
 
   const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut, undefined, blockedByRoom);
   const roomOptions: SelectOption[] = availableRooms.map((r) => ({ value: r.id, label: r.name }));
@@ -122,12 +177,46 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
     );
   }
 
+  const extraFields = (
+    <div className="space-y-4">
+      <Input label="Phone" type="tel" inputMode="tel" placeholder="Optional" {...register("guestPhone")} />
+      <div className="grid grid-cols-2 gap-3">
+        <Input
+          label="Guests"
+          inputMode="numeric"
+          placeholder="1"
+          error={errors.totalGuests?.message}
+          {...register("totalGuests", { setValueAs: toNumber })}
+        />
+        <Input
+          label="Total amount"
+          inputMode="numeric"
+          placeholder="₹0"
+          flag={flagged("totalAmount")}
+          error={errors.totalAmount?.message}
+          {...register("totalAmount", { setValueAs: toNumber })}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Input
+          label="Amount paid"
+          inputMode="numeric"
+          placeholder="₹0"
+          error={errors.paidAmount?.message}
+          {...register("paidAmount", { setValueAs: toNumber })}
+        />
+        <Select label="Source" flag={flagged("source")} options={sourceOptions} {...register("source")} />
+      </div>
+    </div>
+  );
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
       <Input
         label="Guest name"
         placeholder="Who's staying"
-        autoFocus
+        autoFocus={!prefill}
+        flag={flagged("guestName")}
         error={errors.guestName?.message}
         {...register("guestName")}
       />
@@ -136,6 +225,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
         label="Room"
         placeholder={availableRooms.length === 0 ? "No rooms free for these dates" : "Choose a room"}
         options={roomOptions}
+        flag={flagged("roomId")}
         error={errors.roomId?.message}
         {...register("roomId")}
         ref={roomRef}
@@ -145,6 +235,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
         <Input
           label="Check-in"
           type="date"
+          flag={flagged("checkIn")}
           error={errors.checkIn?.message}
           {...register("checkIn")}
           ref={checkInRef}
@@ -153,6 +244,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
           label="Check-out"
           type="date"
           min={checkIn}
+          flag={flagged("checkOut")}
           error={errors.checkOut?.message}
           {...register("checkOut")}
         />
@@ -166,31 +258,16 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
         blockerName={liveConflicts[0]?.guest_name}
       />
 
-      <details className="rounded-card border border-hairline bg-surface-muted/40 px-4 py-3">
-        <summary className="cursor-pointer select-none text-[14px] font-medium text-ink-2">
-          Add phone, guests or amount
-        </summary>
-        <div className="mt-3 space-y-4">
-          <Input label="Phone" type="tel" inputMode="tel" placeholder="Optional" {...register("guestPhone")} />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Guests"
-              inputMode="numeric"
-              placeholder="1"
-              error={errors.totalGuests?.message}
-              {...register("totalGuests", { setValueAs: toNumber })}
-            />
-            <Input
-              label="Amount paid"
-              inputMode="numeric"
-              placeholder="₹0"
-              error={errors.paidAmount?.message}
-              {...register("paidAmount", { setValueAs: toNumber })}
-            />
-          </div>
-          <Select label="Source" options={SOURCE_OPTIONS} {...register("source")} />
-        </div>
-      </details>
+      {expandDetails ? (
+        <div className="rounded-card border border-hairline bg-surface-muted/40 px-4 py-3">{extraFields}</div>
+      ) : (
+        <details className="rounded-card border border-hairline bg-surface-muted/40 px-4 py-3">
+          <summary className="cursor-pointer select-none text-[14px] font-medium text-ink-2">
+            Add phone, guests or amount
+          </summary>
+          <div className="mt-3">{extraFields}</div>
+        </details>
+      )}
 
       {conflict && (
         <div className="space-y-2">
@@ -225,7 +302,7 @@ export function QuickAddForm({ onSaved }: QuickAddFormProps) {
         loading={create.isPending}
         disabled={!roomId || hasConflict || create.isPending}
       >
-        Add booking
+        {submitLabel}
       </Button>
     </form>
   );

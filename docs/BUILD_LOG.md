@@ -5,6 +5,75 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 6 — Functional OCR (2026-06-06)
+
+> "From screenshot" now actually reads a booking. A compressed image goes to one
+> server route that holds the vision key, meters free usage, and returns a typed
+> result; the review screen prefills the same conflict-checked booking form. A
+> blocked save (cap) or an unreadable image never errors — it upsells or drops to
+> manual entry.
+
+### What changed
+- **`lib/ocr.ts`** (new, client+server-safe): the pure core + one source of truth.
+  `ocrResultSchema` (zod), `parseOcrResult` (types strict, values lenient — a malformed
+  date is dropped in mapping, not thrown), `isResultUsable`, `isOcrCapped`/`FREE_OCR_CAP`,
+  `currentOcrMonth`, `withinRateLimit`, `shouldCountScan` (only successful reads meter →
+  retry-safe), `lowConfidenceFields`/`lowConfidenceFieldKeys` (< 0.7), `normalizeSource`,
+  `ocrToBookingPrefill`, `demoOcrResult`, and the `OcrScanResponse` union.
+- **`lib/ocr-vision.ts`** (new, SERVER ONLY): Gemini 2.0 Flash by cost (02-TRD §1) via REST
+  (no SDK dep), `responseMimeType: application/json`, `temperature: 0`. Reads `OCR_API_KEY`
+  here and nowhere else; imported only by the route. Throws on any transport/parse problem.
+- **`app/api/ocr/scan/route.ts`** (new, `runtime nodejs`): auth → per-user rate limit (1/5s,
+  in-memory) → **cap check BEFORE the vision call** (free user at cap → soft `{status:"capped"}`,
+  never an error) → vision → `parseOcrResult` → soft `failed` on any problem (no meter) →
+  `increment_ocr_usage()` only on a usable read. Pro detected via `current_user_is_pro()` rpc,
+  defaulting to free if the billing migration is absent.
+- **`lib/image.ts`** (new, client): canvas compress to ≤1600px long edge, JPEG 0.7, → base64
+  (02-TRD §4/§6 — never ship raw screenshots). **`lib/hooks/useOcrScan.ts`**: compress + POST;
+  demo mode short-circuits to `demoOcrResult()` with no network (02-TRD §7).
+- **`components/forms/QuickAddForm.tsx`**: generalised with optional `prefill` / `lowConfidence`
+  (amber dots) / `roomHint` (fuzzy room match) / `allSources` / `expandDetails` / `submitLabel`,
+  and a new **Total amount** field. One form + one Layer-2/3 conflict path now backs Quick Add,
+  OCR review, and manual fallback. **`Input`/`Select`** gained a `flag` prop (shared `FieldFlag`).
+- **`components/ocr/FromScreenshot.tsx`** + **`app/(tabs)/bookings/from-screenshot/page.tsx`** (new):
+  O1a capture (upload + clipboard-paste listener + supported-source chips), O1b reading (preview +
+  skeleton, "~10s"), O1c review (prefilled, amber-flagged, Save → conflict path, Discard), plus the
+  cap upsell and the failure → manual fallback. Bottom nav is already hidden here (the Phase-5
+  `/bookings/<id>` regex covers `/bookings/from-screenshot`).
+- **`components/sheets/AddBookingSheet.tsx`**: "From screenshot" tile enabled → pushes the OCR route.
+- **`supabase/migrations/0004_ocr_usage.sql`** (new, print-only): `ocr_usage` (owner_id, month,
+  scan_count) + RLS (owner-scoped) + `increment_ocr_usage()` (atomic upsert-increment, SECURITY
+  DEFINER scoped to `auth.uid()`). **`lib/database.types.ts`**: `ocr_usage` table + the two rpc fns.
+- **`__tests__/ocr.test.ts`** (new, +15): validate+map a mock read, the 11th scan capped (Pro skips),
+  low-confidence boundary (0.7 ok / 0.69 flagged), failure → manual, retry-no-double-count, rate
+  limit, helpers; plus one **opt-in real scan** (runs only when `OCR_API_KEY` is set, else skipped).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| Gemini 2.0 Flash, called via REST | Cheapest of the two TRD options; REST keeps zero new deps; structured-output mode returns JSON |
+| Cap checked **before** the vision call; meter **after** a usable read | Don't spend on a capped user; a failed/unreadable scan is free, so a retry never double-counts (02-TRD §7) |
+| `parseOcrResult`: strict types, lenient values + `isResultUsable` | A non-object or wrong-typed field fails → manual fallback; a partial-but-real read still prefills; one malformed date doesn't bin the whole read |
+| Generalise `QuickAddForm` instead of a second review form | One conflict-checked save path for Quick Add, OCR review, and manual fallback — no duplicated Layer-1 logic |
+| `increment_ocr_usage()` rpc, not a PostgREST upsert | PostgREST can't do `scan_count = scan_count + 1`; the SQL function is atomic and owner-scoped |
+| In-memory per-user rate limit | Best-effort per instance — enough to "stop accidental loops" (02-TRD §4) without Redis in v1 |
+
+### Env (owner adds to `.env.local` + Vercel — server-only, never committed)
+- `OCR_API_KEY` — the vision provider key (Google AI Studio for Gemini). Optional `OCR_MODEL` (default `gemini-2.0-flash`).
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npx next lint` — clean · `npm run audit:tokens` — clean ·
+  `npm test` — **122 passed / 1 skipped** (the real-scan test; runs with `OCR_API_KEY`) ·
+  `npm run build` — succeeds (`/api/ocr/scan` dynamic; `/bookings/from-screenshot` renders).
+- **Not run:** `0004_ocr_usage.sql` is print-only — owner pastes it into Supabase. Pro detection
+  is a no-op (everyone free, cap applies) until the billing migration ships `current_user_is_pro()`.
+
+### Next phase
+Billing/paywall (`0003_billing_notifs.sql` + Razorpay + PAY) so the cap upsell has somewhere to go,
+or WhatsApp (`whatsapp_*` tables + daily cron), or iCal channels (`0002_channels.sql` + import/export).
+
+---
+
 ## Phase 5 — Bookings list + detail + edit (2026-06-05)
 
 ### What changed

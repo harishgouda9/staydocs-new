@@ -3,6 +3,7 @@
 import { forwardRef, useId } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FieldFlag } from "@/components/ui/Input";
 
 /**
  * Select — a styled native <select> (Tailwind only, no UI libs). Native gives a
@@ -19,10 +20,12 @@ export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElemen
   error?: string;
   options: SelectOption[];
   placeholder?: string;
+  /** Flag a low-confidence OCR field with an amber "check this" dot (Flow C). */
+  flag?: boolean;
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  { label, error, options, placeholder, id, className, ...props },
+  { label, error, options, placeholder, flag, id, className, ...props },
   ref,
 ) {
   const generatedId = useId();
@@ -31,8 +34,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   return (
     <div>
       {label && (
-        <label htmlFor={selectId} className="mb-1.5 block text-[13px] font-medium text-ink-2">
+        <label
+          htmlFor={selectId}
+          className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-ink-2"
+        >
           {label}
+          {flag && <FieldFlag />}
         </label>
       )}
       <div className="relative">

@@ -13,10 +13,12 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   label?: string;
   /** Friendly error copy shown below the field (brick). */
   error?: string;
+  /** Flag a low-confidence OCR field with an amber "check this" dot (Flow C). */
+  flag?: boolean;
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { label, error, type = "text", id, className, ...props },
+  { label, error, flag, type = "text", id, className, ...props },
   ref,
 ) {
   const generatedId = useId();
@@ -30,9 +32,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       {label && (
         <label
           htmlFor={inputId}
-          className="mb-1.5 block text-[13px] font-medium text-ink-2"
+          className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-ink-2"
         >
           {label}
+          {flag && <FieldFlag />}
         </label>
       )}
       <div className="relative">
@@ -72,3 +75,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     </div>
   );
 });
+
+/** Amber "check this" marker for a low-confidence OCR field (04-UIUX-BRIEF — amber = check). */
+export function FieldFlag() {
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber">
+      <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden="true" />
+      Check this
+    </span>
+  );
+}
