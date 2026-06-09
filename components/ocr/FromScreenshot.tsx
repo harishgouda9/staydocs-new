@@ -135,7 +135,11 @@ export function FromScreenshot() {
         )}
 
         {stage === "capped" && (
-          <CappedStage onManual={() => setStage("manual")} onBack={goToday} />
+          <CappedStage
+            onSeePlans={() => router.push("/paywall")}
+            onManual={() => setStage("manual")}
+            onBack={goToday}
+          />
         )}
 
         {stage === "failed" && (
@@ -234,7 +238,15 @@ function PreviewThumb({ src }: { src: string }) {
   );
 }
 
-function CappedStage({ onManual, onBack }: { onManual: () => void; onBack: () => void }) {
+function CappedStage({
+  onSeePlans,
+  onManual,
+  onBack,
+}: {
+  onSeePlans: () => void;
+  onManual: () => void;
+  onBack: () => void;
+}) {
   return (
     <div className="space-y-5 pt-2">
       <div className="rounded-card border border-amber-border bg-amber-tint px-4 py-4">
@@ -244,7 +256,10 @@ function CappedStage({ onManual, onBack }: { onManual: () => void; onBack: () =>
           it takes about half a minute.
         </p>
       </div>
-      <Button fullWidth onClick={onManual}>
+      <Button fullWidth onClick={onSeePlans}>
+        See Pro plans
+      </Button>
+      <Button variant="secondary" fullWidth onClick={onManual}>
         Enter the booking manually
       </Button>
       <button

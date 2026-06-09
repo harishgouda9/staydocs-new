@@ -5,6 +5,148 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 9 — paywall + Razorpay (one-time Orders) (2026-06-10)
+
+> StayDocs Pro now has a real paywall and a working Razorpay money path. Free
+> accounts are capped (2 rooms, 30 bookings/month); Pro is unlimited and unlocks
+> the daily WhatsApp summary, screenshot reading, and calendar sync. Payment is a
+> one-time Razorpay **Order** (no auto-charge): the owner pays once, we activate
+> Pro for the period and remind them in-app before it ends. The activation is
+> driven entirely by a server-side **signature verification** — a client can never
+> self-grant Pro, and `subscriptions` has no write grant for `authenticated`.
+
+### What changed
+- **`supabase/migrations/0003_billing.sql`** (new, **print-only** — apply in the
+  Supabase SQL editor; no migration runner is wired). Fills the 0003 gap (files
+  skipped 0002→0004 because this billing slice was always meant to be 0003; it
+  ships after 0004/0005 in wall-clock order). Adds `plan_type`/`sub_status` enums
+  (idempotent `do $$…duplicate_object…$$` guards), the `subscriptions` table
+  (per docs/05 §7 + `updated_at`, an `(owner_id,status)` index, and a partial
+  unique index on `razorpay_order_id` for idempotent verify lookups), and
+  `current_user_is_pro()` (SQL, SECURITY DEFINER, STABLE, scoped to `auth.uid()`).
+  **Security crux:** RLS allows owner SELECT only; **no** insert/update/delete
+  policy and **no** write grant for `authenticated` — only the service role writes
+  subscriptions, and only after the signature is verified. `notifications` is NOT
+  re-created here (it already exists from 0002).
+- **`lib/billing.ts`** (new, **pure**, client+server-safe): `Plan`, `PLAN_PRICING`
+  (monthly ₹399/39900p, annual ₹3990/399000p), `annualSavingsPercent()`→17,
+  `planAmountPaise()` (the server-authoritative charge — the client never sends a
+  price), `PRO_FEATURES` (outcome words only, no jargon), `isTestKey()`.
+- **`lib/pro.ts`** (new, server helper + pure caps): `FREE_ROOM_LIMIT=2`,
+  `FREE_BOOKING_LIMIT=30`, `currentUserIsPro()` (RPC; any error/absent⇒false, like
+  the OCR route), and pure `bookingCapReached`/`roomCapReached` (tester-friendly).
+- **`lib/actions/bookings.ts`**: free-plan **booking cap** in `createBooking` —
+  after the room-exists check and AFTER the idempotent-replay early return (so a
+  replay never trips the cap), before Layer 2. Counts this IST month's
+  non-cancelled bookings across the owner's rooms; over the cap ⇒ a
+  `QuotaExceeded` result. Pro skips the count.
+- **`app/(auth)/onboarding/actions.ts`**: free-plan **room cap** before inserting
+  rooms (a new owner is free; >2 rooms ⇒ friendly QuotaExceeded copy). Onboarding
+  is the ONLY room-creation chokepoint today — see gaps below.
+- **`lib/actions/billing.ts`** (new, `"use server"`): `getProStatus()` — RLS-scoped
+  read of the owner's active subscription (plan + period end) for Settings/paywall.
+  Never throws (degrades to not-Pro). The money writes live in route handlers, not
+  here.
+- **`app/api/razorpay/create-order/route.ts`** (new, nodejs): auth → validate plan
+  → server-side amount → create Razorpay Order (key+secret server-only) → insert a
+  PENDING subscription via the service role → return `{orderId,amount,currency,key}`
+  (publishable key id only; secret never sent). Friendly 401/400/500/502; raw
+  errors never leak.
+- **`app/api/razorpay/verify/route.ts`** (new, nodejs): auth → require the 3
+  checkout fields → **HMAC-SHA256 verify** `${order}|${payment}` with `timingSafeEqual`
+  (length-guarded) → look up the pending sub by order id **AND** owner (no
+  cross-owner activation) → **re-fetch the payment from Razorpay and bind it** to
+  this order, the plan's server-side amount, and `status === "captured"` (M1, see
+  decisions) → flip to active for the period (date-fns addMonths/addYears) → raise a
+  `payment_received` notification (service role). Idempotent: an already-active sub
+  returns `{ok:true}` with no duplicate notification. A bad signature, wrong amount,
+  wrong order, or uncaptured payment NEVER activates (fail-closed).
+- **`lib/razorpay-signature.ts`** (new, pure, server-safe): `expectedSignature()` +
+  `verifyRazorpaySignature()` (constant-time, length-guarded) extracted from the
+  verify route so the money-path crux is unit-testable in isolation. No secrets here.
+- **`app/api/billing/renewal-reminders/route.ts`** (new, GET, `Bearer CRON_SECRET`,
+  service role): active subs ending within 7 days get a `renewal_due` in-app
+  notification, deduped per cycle (skip if one exists since period_end−8d). Copy
+  names the date and says "no auto-charge". Added to **`vercel.json`** crons at
+  `0 4 * * *`. WhatsApp renewal reminder is **deferred** (needs a separate BSP
+  template) — in-app only for v1.
+- **`lib/razorpay-checkout.ts`** (new, `"use client"`): `loadRazorpayScript()`
+  (lazy, once, never rejects) + `openRazorpayCheckout()` with narrow typed options
+  (no `any`).
+- **`app/paywall/page.tsx`** (new, server component, **top-level route** outside
+  `(tabs)` ⇒ no bottom nav): auth gate (→ `/login?next=/paywall`), already-Pro ⇒ a
+  calm "You're on Pro" card (not a confusing bounce), else compute `testMode` from
+  the server-only key and render the client. Only `testMode` crosses to the client.
+- **`components/billing/PaywallClient.tsx`** (new, `"use client"`): annual-default
+  segmented toggle (hand-built), price card with a sage "Save 17%" pill, Pro
+  feature list (sage Lucide Check), sticky 52px ink CTA. Flow: create-order → load
+  script → open Razorpay → verify → `/today?upgraded=1`; typed friendly errors,
+  CTA disabled while busy, test-mode banner.
+- **`components/billing/UpgradeModal.tsx`** (new, `"use client"`): hand-built
+  centered modal (ink/40 backdrop, Tailwind only), "See Pro plans" → `/paywall`.
+  Wired into **`QuickAddForm`** `onError`: a `QuotaExceeded` AppError opens it.
+- **Upsell wiring**: `components/whatsapp/WhatsappScreen.tsx` `onUpgrade` and
+  `components/ocr/FromScreenshot.tsx` capped stage now route to `/paywall`
+  (the OCR capped stage adds a "See Pro plans" CTA; manual fallback kept).
+  `app/(tabs)/settings/page.tsx` adds a "StayDocs Pro" row (amber Crown) → `/paywall`.
+- **`lib/database.types.ts`**: added `PlanType`/`SubStatus`, the `subscriptions`
+  Row/Insert/Update types, and the two enums (`current_user_is_pro` was already declared).
+
+### Key decisions
+- **No webhook** for v1. Activation is the synchronous checkout `handler` →
+  `/api/razorpay/verify`. To compensate for the missing webhook, verify does NOT
+  trust the signature alone: after the HMAC check it **re-fetches the payment**
+  (`razorpay.payments.fetch`) and requires `order_id` + `amount` (= the plan's
+  server-side paise) + `status === "captured"` to match before granting Pro (M1
+  from review). So a valid signature on an unsettled/short/foreign payment can't
+  activate. A Razorpay webhook is still the usual belt-and-braces for dropped
+  callbacks — a follow-up.
+- Booking cap counts by `created_at` within the IST month (one count per real
+  create) rather than maintaining a counter table — simplest correct thing.
+- Pro check is the same `current_user_is_pro()` everywhere (OCR, booking cap, room
+  cap, WhatsApp, paywall) — one source of truth, absent⇒free.
+
+### Gates
+- `npx tsc --noEmit` — 0 errors.
+- `npm run lint` — no warnings or errors.
+- `npm run audit:tokens` — all hex within the 23-token palette (`#1F1D1B` ink for
+  the Razorpay checkout theme is allow-listed).
+- `npm test` — **189 passed, 1 skipped** (was 165; +24 across `razorpay-signature`,
+  `billing`, `pro` — HMAC formula/tamper/length-guard, paise mapping, the cap
+  predicates incl. "31st booking blocked").
+- `npm run build` — succeeds; `/paywall`, both razorpay routes, and the renewal
+  cron all present.
+
+### Review (reviewer + lead, money path line-by-line)
+- **No BLOCKER/HIGH.** Confirmed: can't self-grant Pro (SELECT-only RLS, no write
+  grant), HMAC correct + a mismatch can't reach activation, amount server-derived,
+  secret never sent, idempotent + owner-scoped. **M1 hardened** (verify-time
+  captured-amount re-check, above). **L1 hardened** (nullable `plan` now fails closed
+  instead of defaulting to monthly).
+
+### Notes / gaps (accepted for v1)
+- **Migration is print-only** — `0003_billing.sql` must be applied by hand in the
+  Supabase SQL editor before Pro works end to end.
+- **Webhook skipped** (see decisions; M1 capture re-check compensates).
+- **WhatsApp renewal reminder deferred** — needs a separately-approved BSP template;
+  v1 sends only the in-app `renewal_due` notification.
+- **No standalone add-room screen yet** — onboarding is the only room-creation path,
+  so the room cap is enforced only there. When an add-room flow lands, it must reuse
+  `roomCapReached` + `currentUserIsPro`.
+- **Abandoned-checkout pending rows accumulate** (review M2) — each create-order
+  inserts a `pending` row; they never grant Pro (`current_user_is_pro` needs
+  `active` + future `period_end`) but nothing expires them. Add a `pending`→`expired`
+  sweep later. Low priority.
+- **Booking cap month boundary is naive IST** (review L2) — `created_at` compared
+  against a no-offset `yyyy-MM-01T00:00:00`; ±5.5h skew, harmless for a soft cap.
+- **Plan switch leaves two active rows** (review L4) — upgrading mid-period doesn't
+  expire the old row; gating stays correct (`exists`/most-recent), only billing
+  history is affected.
+- **Service-role table privileges** rely on Supabase defaults (same as
+  `notifications`/`sync_conflicts`) — verify on first real apply of 0003.
+
+---
+
 ## Phase 8 — WhatsApp auto-summary (2026-06-06)
 
 > StayDocs now sends each property's staff a daily WhatsApp summary — who's

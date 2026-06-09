@@ -26,6 +26,8 @@ import {
 } from "@/lib/bookings";
 import { isExclusionViolation, isUniqueViolation } from "@/lib/availability";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
+import { bookingCapReached, currentUserIsPro } from "@/lib/pro";
+import { todayIST } from "@/lib/utils";
 
 const BOOKING_COLUMNS =
   "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status";
@@ -93,6 +95,12 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
     .eq("id", data.roomId)
     .maybeSingle();
   if (!room) return serverFailure("That room no longer exists.");
+
+  // Free-plan booking cap (F9). Runs only for a genuinely new booking — the
+  // idempotent-replay early return above already short-circuited a re-queued one,
+  // so a replay never trips the cap. Pro is unlimited.
+  const capFailure = await checkBookingCap(supabase);
+  if (capFailure) return capFailure;
 
   // Layer 2 — re-check availability against the live, non-cancelled rows.
   const blocker = await findServerConflict(supabase, data.roomId, data.checkIn, data.checkOut);
@@ -283,4 +291,40 @@ async function findServerConflict(
 async function fetchRoomName(supabase: ServerClient, roomId: string): Promise<string> {
   const { data } = await supabase.from("rooms").select("name").eq("id", roomId).maybeSingle();
   return data?.name ?? "";
+}
+
+/**
+ * Free-plan booking cap (F9): a non-Pro owner may add up to FREE_BOOKING_LIMIT
+ * bookings per IST calendar month. Counts this month's non-cancelled bookings
+ * across all of the owner's rooms (RLS scopes `rooms` to the owner). Returns a
+ * QuotaExceeded result when the cap is hit, or null to proceed. Pro skips the
+ * count entirely.
+ */
+async function checkBookingCap(supabase: ServerClient): Promise<BookingActionResult | null> {
+  const isPro = await currentUserIsPro(supabase);
+  if (isPro) return null;
+
+  const { data: rooms } = await supabase.from("rooms").select("id");
+  const roomIds = (rooms ?? []).map((r) => r.id);
+  if (roomIds.length === 0) return null; // no rooms yet ⇒ nothing to count
+
+  // First day of the current IST month as an ISO timestamp (bookings.created_at
+  // is timestamptz; comparing against IST month-start is close enough for a cap).
+  const monthStartISO = `${todayIST().slice(0, 8)}01T00:00:00`;
+  const { count } = await supabase
+    .from("bookings")
+    .select("id", { count: "exact", head: true })
+    .in("room_id", roomIds)
+    .neq("status", "cancelled")
+    .gte("created_at", monthStartISO);
+
+  if (bookingCapReached(count ?? 0, isPro)) {
+    return {
+      ok: false,
+      kind: "QuotaExceeded",
+      friendly:
+        "You've added 30 bookings this month on the free plan. Upgrade to Pro for unlimited bookings.",
+    };
+  }
+  return null;
 }

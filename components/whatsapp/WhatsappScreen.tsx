@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { whatsappKeys, useWhatsappData } from "@/lib/hooks/useWhatsapp";
@@ -27,6 +28,7 @@ import { WhatsappPanel, type RecipientBusy } from "./WhatsappPanel";
 export function WhatsappScreen() {
   const { data, isLoading, isError, refetch } = useWhatsappData();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const today = todayIST();
 
   const [enabled, setEnabled] = useState(false);
@@ -93,7 +95,7 @@ export function WhatsappScreen() {
   }
 
   function onUpgrade() {
-    showFlash("Pro plans are coming soon — you'll be able to upgrade here.");
+    router.push("/paywall");
   }
 
   return (

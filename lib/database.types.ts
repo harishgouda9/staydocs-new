@@ -13,6 +13,10 @@ export type BookingSource =
   | "agoda"
   | "mmt";
 
+// Billing (0003_billing.sql).
+export type PlanType = "monthly" | "annual";
+export type SubStatus = "pending" | "active" | "expired";
+
 export interface Database {
   public: {
     Tables: {
@@ -225,6 +229,34 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
+      subscriptions: {
+        Row: {
+          id: string;
+          owner_id: string;
+          plan: PlanType | null;
+          status: SubStatus;
+          razorpay_order_id: string | null;
+          razorpay_payment_id: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          created_at: string | null;
+          updated_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          plan?: PlanType | null;
+          status?: SubStatus;
+          razorpay_order_id?: string | null;
+          razorpay_payment_id?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          created_at?: string | null;
+          updated_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["subscriptions"]["Insert"]>;
+        Relationships: [];
+      };
       whatsapp_recipients: {
         Row: {
           id: string;
@@ -300,6 +332,8 @@ export interface Database {
     Enums: {
       booking_status: BookingStatus;
       booking_source: BookingSource;
+      plan_type: PlanType;
+      sub_status: SubStatus;
     };
     CompositeTypes: Record<string, never>;
   };

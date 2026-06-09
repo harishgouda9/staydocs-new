@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { ConflictBanner } from "@/components/forms/ConflictBanner";
+import { UpgradeModal } from "@/components/billing/UpgradeModal";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useCreateBooking } from "@/lib/hooks/useBookingMutations";
 import { cryptoId } from "@/lib/hooks/optimistic";
@@ -88,6 +89,7 @@ export function QuickAddForm({
   const [conflict, setConflict] = useState<ConflictDetails | null>(null);
   const [showConflictDetail, setShowConflictDetail] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [upgrade, setUpgrade] = useState<string | null>(null);
   const roomRef = useRef<HTMLSelectElement>(null);
   const checkInRef = useRef<HTMLInputElement>(null);
   const matchedRoomHint = useRef(false);
@@ -160,6 +162,8 @@ export function QuickAddForm({
       onError: (error) => {
         if (error instanceof BookingConflictError && error.conflict) {
           setConflict(error.conflict);
+        } else if (error instanceof AppError && error.kind === "QuotaExceeded") {
+          setUpgrade(error.friendly);
         } else {
           setFormError(error instanceof AppError ? error.friendly : "Something went wrong. Please try again.");
         }
@@ -211,6 +215,7 @@ export function QuickAddForm({
   );
 
   return (
+    <>
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
       <Input
         label="Guest name"
@@ -305,6 +310,12 @@ export function QuickAddForm({
         {submitLabel}
       </Button>
     </form>
+    <UpgradeModal
+      open={!!upgrade}
+      message={upgrade ?? ""}
+      onClose={() => setUpgrade(null)}
+    />
+    </>
   );
 }
 
