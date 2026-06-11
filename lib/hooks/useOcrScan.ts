@@ -11,12 +11,17 @@
  */
 import { useMutation } from "@tanstack/react-query";
 import { isDemoMode } from "@/lib/demo-mode";
+import { demoOcrCapReached, recordDemoScan } from "@/lib/demo-store";
 import { compressImage } from "@/lib/image";
 import { demoOcrResult, type OcrScanResponse } from "@/lib/ocr";
 
 async function scanScreenshot(file: Blob): Promise<OcrScanResponse> {
   if (isDemoMode()) {
+    // Demo never calls the network (02-TRD §7). Honour the same 10-scan free cap as
+    // the real route so the sales flow shows the upsell (03-APP-FLOW Flow E).
+    if (demoOcrCapReached()) return { status: "capped" };
     await new Promise((r) => setTimeout(r, 600)); // let the reading skeleton breathe
+    recordDemoScan(); // a usable read counts toward the demo cap
     return { status: "ok", result: demoOcrResult(), remaining: null };
   }
 

@@ -5,9 +5,11 @@
  *
  * Demo never touches Supabase tables — seeded data lives in sessionStorage only
  * (docs/05-BACKEND-SCHEMA §8).
+ *
+ * This module is intentionally React-free so server code can reach `isDemoMode`
+ * transitively (via lib/notifications.ts) without dragging React into a Server
+ * Component. The reactive `useDemoMode` hook lives in `lib/hooks/useDemoMode.ts`.
  */
-import { useEffect, useState } from "react";
-
 export const DEMO_COOKIE = "sd_demo";
 const DEMO_VALUE = "1";
 const DEMO_STORAGE_KEY = "sd_demo";
@@ -46,13 +48,4 @@ export function isDemoMode(): boolean {
   return document.cookie
     .split("; ")
     .some((c) => c === `${DEMO_COOKIE}=${DEMO_VALUE}`);
-}
-
-/** Reactive demo-mode flag for components (e.g. the Today demo banner). */
-export function useDemoMode(): boolean {
-  const [demo, setDemo] = useState(false);
-  useEffect(() => {
-    setDemo(isDemoMode());
-  }, []);
-  return demo;
 }

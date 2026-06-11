@@ -16,6 +16,7 @@
 import type { TypedSupabaseClient } from "@/lib/supabase";
 import type { Database, BookingSource } from "@/lib/database.types";
 import { isExclusionViolation } from "@/lib/availability";
+import { createNotification } from "@/lib/notifications";
 import { parseRoomMapping, otaLabel } from "./channels";
 import { fetchAndParseFeed } from "./parse";
 import { planImport, type ExistingBooking, type ImportPlanItem } from "./import";
@@ -81,8 +82,21 @@ export async function syncChannel(
 
   for (const item of plan.inserts) {
     const placed = await insertImported(supabase, item, channel.channel_type, guestLabel);
-    if (placed === "ok") imported++;
-    else await captureConflict(supabase, channel, ownerId, item);
+    if (placed.outcome === "ok") {
+      imported++;
+      // New OTA booking landed on the calendar — let the owner know (one per
+      // booking, keyed on its id so dedupe never double-alerts on re-sync).
+      if (ownerId && placed.bookingId) {
+        await createNotification(supabase, {
+          ownerId,
+          type: "booking_new",
+          title: "New booking added",
+          body: `A ${otaLabel(channel.channel_type)} booking (${item.checkIn} to ${item.checkOut}) was added to your calendar.`,
+          relatedEntityId: placed.bookingId,
+          relatedEntityType: "booking",
+        });
+      }
+    } else await captureConflict(supabase, channel, ownerId, item);
   }
   for (const item of plan.updates) {
     const ok = await updateImported(supabase, item);
@@ -126,27 +140,33 @@ export async function syncAllChannels(supabase: TypedSupabaseClient): Promise<Sy
 
 type ExecOutcome = "ok" | "conflict";
 
+/** Insert outcome, carrying the new booking id on success (for the notification). */
+type InsertOutcome = { outcome: "ok"; bookingId: string } | { outcome: "conflict"; bookingId?: undefined };
+
 async function insertImported(
   supabase: TypedSupabaseClient,
   item: ImportPlanItem,
   source: BookingSource,
   guestLabel: string,
-): Promise<ExecOutcome> {
-  if (!item.roomId) return "conflict";
-  const { error } = await supabase.from("bookings").insert({
-    room_id: item.roomId,
-    guest_name: guestLabel,
-    check_in: item.checkIn,
-    check_out: item.checkOut,
-    source,
-    channel_reservation_id: item.key,
-    status: "confirmed",
-  });
-  if (!error) return "ok";
+): Promise<InsertOutcome> {
+  if (!item.roomId) return { outcome: "conflict" };
+  const { data, error } = await supabase
+    .from("bookings")
+    .insert({
+      room_id: item.roomId,
+      guest_name: guestLabel,
+      check_in: item.checkIn,
+      check_out: item.checkOut,
+      source,
+      channel_reservation_id: item.key,
+      status: "confirmed",
+    })
+    .select("id")
+    .single();
+  if (!error && data) return { outcome: "ok", bookingId: data.id };
   // Layer 3 rejected an overlap the plan didn't see (a race) — capture it.
-  if (isExclusionViolation(error)) return "conflict";
-  // Anything else (transient) — treat as a conflict capture so nothing is dropped.
-  return "conflict";
+  // Anything else (transient) — also treat as a conflict capture so nothing is dropped.
+  return { outcome: "conflict" };
 }
 
 async function updateImported(
@@ -198,13 +218,13 @@ async function captureConflict(
   if (insErr) return; // a concurrent sync already recorded it — don't double-alert
 
   if (ownerId) {
-    await supabase.from("notifications").insert({
-      owner_id: ownerId,
+    await createNotification(supabase, {
+      ownerId,
       type: "sync_error",
       title: "Sync conflict — resolve",
       body: `A ${otaLabel(channel.channel_type)} booking (${item.checkIn} to ${item.checkOut}) clashes with an existing booking. Choose which one stays.`,
-      related_entity_id: channel.id,
-      related_entity_type: "channel",
+      relatedEntityId: channel.id,
+      relatedEntityType: "channel",
     });
   }
 }

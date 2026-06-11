@@ -15,6 +15,7 @@
  */
 import { NextResponse } from "next/server";
 import { getServiceRoleClient, type TypedSupabaseClient } from "@/lib/supabase";
+import { createNotification } from "@/lib/notifications";
 import { formatDateIN } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -66,16 +67,18 @@ async function runReminders(supabase: TypedSupabaseClient): Promise<{ scanned: n
         .maybeSingle();
       if (existing) continue;
 
+      // The 8-day pre-check above is the authoritative per-cycle dedupe (stricter
+      // than createNotification's 24h window, which is satisfied here too).
       const when = formatDateIN(sub.period_end, true);
-      const { error } = await supabase.from("notifications").insert({
-        owner_id: sub.owner_id,
+      const { created } = await createNotification(supabase, {
+        ownerId: sub.owner_id,
         type: "renewal_due",
         title: "Your Pro plan renews soon",
         body: `Your StayDocs Pro plan ends on ${when}. No auto-charge — renew when you're ready.`,
-        related_entity_type: "subscription",
-        related_entity_id: sub.id,
+        relatedEntityType: "subscription",
+        relatedEntityId: sub.id,
       });
-      if (!error) notified++;
+      if (created) notified++;
     } catch {
       // one bad row never crashes the run
     }

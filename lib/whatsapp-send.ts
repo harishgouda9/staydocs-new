@@ -26,6 +26,7 @@ import {
   type WaTemplateVariables,
 } from "./whatsapp";
 import { sendWhatsAppTemplate, type BspSendArgs, type BspSendResult } from "./whatsapp-bsp";
+import { createNotification } from "./notifications";
 import { todayIST } from "./utils";
 
 // ── Inputs / outputs ──────────────────────────────────────────────────────────
@@ -170,12 +171,14 @@ export function supabaseSink(supabase: TypedSupabaseClient): SummarySink {
       });
     },
     async notifyFailure(ownerId, propertyName, failedCount) {
-      await supabase.from("notifications").insert({
-        owner_id: ownerId,
+      // No related_entity_id (this is property-level) — the executor already raises
+      // at most one per property per run, so we don't need 24h dedupe here.
+      await createNotification(supabase, {
+        ownerId,
         type: "whatsapp_failed",
         title: "Daily summary didn't send",
         body: `We couldn't send today's summary for ${propertyName} to ${failedCount} number${failedCount === 1 ? "" : "s"}. We'll try again tomorrow.`,
-        related_entity_type: "whatsapp",
+        relatedEntityType: "whatsapp",
       });
     },
   };

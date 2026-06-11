@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarPlus, RefreshCw } from "lucide-react";
-import { DemoBanner } from "@/components/shell/DemoBanner";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import type { ActiveBooking } from "@/lib/bookings";
 import type { BookingSource } from "@/lib/database.types";
@@ -18,12 +18,15 @@ export function TodayView() {
 
   return (
     <main className="flex flex-col gap-5 px-6 py-7">
-      <header>
-        <p className="text-[13px] text-ink-2">{getGreeting()}</p>
-        <h1 className="mt-0.5 text-[22px] font-semibold text-ink">{formatDateIN(today, true)}</h1>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[13px] text-ink-2">{getGreeting()}</p>
+          <h1 className="mt-0.5 text-[22px] font-semibold text-ink">{formatDateIN(today, true)}</h1>
+        </div>
+        <div className="-mr-1.5 -mt-1">
+          <NotificationBell />
+        </div>
       </header>
-
-      <DemoBanner />
 
       {isLoading && <TodaySkeleton />}
 

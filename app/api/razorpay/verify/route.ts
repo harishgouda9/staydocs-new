@@ -24,6 +24,7 @@ import { addMonths, addYears } from "date-fns";
 import { getCurrentUser, getServiceRoleClient } from "@/lib/supabase";
 import { verifyRazorpaySignature } from "@/lib/razorpay-signature";
 import { planAmountPaise, type Plan } from "@/lib/billing";
+import { createNotification } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -164,20 +165,17 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json<VerifyResponse>({ ok: false, friendly: CONFIRM_FAILED }, { status: 500 });
   }
 
-  // Best-effort in-app notification (insert is server-only). A failure here must
-  // not fail the activation — the payment already succeeded.
-  try {
-    await service.from("notifications").insert({
-      owner_id: user.id,
-      type: "payment_received",
-      title: "Pro unlocked",
-      body: "Your StayDocs Pro plan is active. We'll remind you before it renews — no auto-charge.",
-      related_entity_type: "subscription",
-      related_entity_id: sub.id,
-    });
-  } catch {
-    // swallow — activation stands regardless
-  }
+  // Best-effort in-app notification (insert is server-only, and createNotification
+  // never throws). A failure here must not fail the activation — the payment
+  // already succeeded.
+  await createNotification(service, {
+    ownerId: user.id,
+    type: "payment_received",
+    title: "Pro unlocked",
+    body: "Your StayDocs Pro plan is active. We'll remind you before it renews — no auto-charge.",
+    relatedEntityType: "subscription",
+    relatedEntityId: sub.id,
+  });
 
   return NextResponse.json<VerifyResponse>({ ok: true });
 }

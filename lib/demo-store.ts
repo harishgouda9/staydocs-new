@@ -20,9 +20,27 @@ import {
   type RoomRow,
 } from "./bookings";
 import type { BookingStatus } from "./database.types";
+import { clearDemoMode } from "./demo-mode";
+import { FREE_OCR_CAP } from "./ocr";
+import { resetDemoNotifications } from "./notifications";
+import { FREE_BOOKING_LIMIT } from "./pro";
 import { addDays, todayIST } from "./utils";
 
 const STORE_KEY = "sd_demo_store";
+/** sessionStorage key for the demo OCR scan counter (cleared on demo exit). */
+export const DEMO_OCR_KEY = "sd_demo_ocr_scans";
+
+/**
+ * PURE — has the demo already reached the free booking cap? Mirrors the real free
+ * tier (FREE_BOOKING_LIMIT) but, unlike the server's per-month count, the demo
+ * counts ALL non-cancelled bookings in the store (a session has no month rollover).
+ * At the cap, demoCreate returns QuotaExceeded so the existing QuickAddForm upsell
+ * opens (03-APP-FLOW Flow E demo limits).
+ */
+export function demoBookingCapReached(bookings: ActiveBooking[]): boolean {
+  const active = bookings.filter((b) => b.status !== "cancelled").length;
+  return active >= FREE_BOOKING_LIMIT;
+}
 
 interface DemoStore {
   rooms: RoomRow[];
@@ -128,6 +146,62 @@ export function resetDemoStore(): void {
   }
 }
 
+// ── Demo OCR scan counter (Flow E: 10 free scans) ─────────────────────────────
+
+/** Current demo scan count from sessionStorage (0 if unset/unavailable). */
+function readOcrCount(): number {
+  if (typeof sessionStorage === "undefined") return 0;
+  try {
+    const n = Number(sessionStorage.getItem(DEMO_OCR_KEY));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeOcrCount(n: number): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(DEMO_OCR_KEY, String(n));
+  } catch {
+    // ignore (private mode) — demo still works in-memory for the session
+  }
+}
+
+/** True once the demo has used its FREE_OCR_CAP scans (routes to the upsell). */
+export function demoOcrCapReached(): boolean {
+  return readOcrCount() >= FREE_OCR_CAP;
+}
+
+/** Record one successful demo scan. Returns the new count. */
+export function recordDemoScan(): number {
+  const next = readOcrCount() + 1;
+  writeOcrCount(next);
+  return next;
+}
+
+/** Reset the demo scan counter (used on exit + in tests). */
+export function resetDemoScans(): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.removeItem(DEMO_OCR_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Leave demo mode and drop ALL demo state in one call (Flow E: demo data is NOT
+ * migrated on signup). Clears the demo cookie/flag, the seeded store, the OCR scan
+ * counter, and the notification seed. Call this on a successful signup-from-demo.
+ */
+export function clearAllDemoState(): void {
+  clearDemoMode();
+  resetDemoStore();
+  resetDemoScans();
+  resetDemoNotifications();
+}
+
 /** Active (non-cancelled, still-current) view for Today + the conflict engine. */
 export function demoLoad(today: string = todayIST()): BookingsData {
   const store = readStore();
@@ -172,6 +246,18 @@ export function demoMarkPaid(id: string): BookingActionResult {
 export function evaluateDemoCreate(store: DemoStore, input: BookingInput): BookingActionResult {
   const room = store.rooms.find((r) => r.id === input.roomId);
   if (!room) return { ok: false, kind: "ServerError", friendly: "That room no longer exists." };
+
+  // Free-tier demo cap (Flow E). Mirrors the server's QuotaExceeded so the same
+  // QuickAddForm upsell modal opens. Checked before the conflict so the limit is
+  // the message even on dates that would also clash.
+  if (demoBookingCapReached(store.bookings)) {
+    return {
+      ok: false,
+      kind: "QuotaExceeded",
+      friendly:
+        "You've added 30 bookings in this demo. Create a free account to keep going — your demo data won't carry over.",
+    };
+  }
 
   const blockers = findConflicts(store.bookings, input.roomId, input.checkIn, input.checkOut);
   if (blockers.length > 0) return conflictResult(blockers[0]);

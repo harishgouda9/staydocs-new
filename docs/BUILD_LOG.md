@@ -5,6 +5,67 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 10 — notifications + demo final pass (2026-06-11)
+
+> The owner now has one place for everything the app did on their behalf — a bell
+> in the Today header with a brick dot when something's unread, opening a right-side
+> drawer grouped Today / Yesterday / This week / Earlier. Every alert the app already
+> raised (a new OTA booking, a sync clash, a payment, a failed daily summary, an
+> upcoming renewal) now flows through a single `createNotification` write that dedupes
+> within 24h, so a daily re-sync never double-alerts. Plus the demo "final pass":
+> every read/write respects demo mode (sessionStorage only, never Supabase, never
+> throws), the demo banner shows on the four tab roots, the 30-booking and 10-scan
+> limits open the upsell, and signing up from the demo clears all demo state.
+
+### What changed
+- **No migration.** The `notifications` table + `notifications_owner_unread_idx` +
+  RLS (owner SELECT/UPDATE own, INSERT server-only) already shipped in
+  **`0002_channels.sql`**, and `lib/database.types.ts` already had the types — so
+  build-prompt item 1 was already satisfied. `0002` was left untouched (it's already
+  print-only-applied); dedupe is application-level, no new index needed at this scale.
+- **`lib/notifications.ts`** (new — one module, three layers): PURE helpers
+  `shouldDedupe` (the 24h rule), `groupNotifications` (IST day buckets the drawer
+  renders), `NOTIFICATION_META`/`metaFor` (per-type Lucide icon + palette tone +
+  default title, neutral fallback for unknown types — outcome words only). SERVER
+  write `createNotification(client, input)` — the single insert point; the caller
+  threads its own service-role client (no second client made), dedupes a same
+  `(owner, type, related_entity_id)` row within 24h, best-effort (logs-and-swallows,
+  never throws). CLIENT reads `getRecent`/`getUnreadCount`/`markAsRead`/`markAllAsRead`
+  — RLS-scoped via the browser client AND demo-aware (demo reads/writes a sessionStorage
+  seed, never touches Supabase). A demo seed (`DEMO_NOTIFICATIONS_KEY`) of 3 rows
+  (2 unread today + 1 older read) so the demo bell shows a count and the drawer renders.
+- **`lib/hooks/useNotifications.ts`** (new): `useUnreadCount` (polls 60s), `useNotificationsList(open)` (fetches only when the drawer is open), and mark-read mutations that invalidate both caches.
+- **`components/notifications/`** (new): `NotificationBell` (Today top bar; brick unread dot; opens the drawer), `NotificationDrawer` (right-sliding clone of the bottom `Sheet` — ink/40 overlay, Escape + overlay close, body-scroll lock; grouped sections; "Mark all read"; calm "You're all caught up" empty state), `NotificationRow` (`NotificationRowItem`: type icon, title/body, timestamp; unread = `amber-tint` + left amber strip).
+- **Wired `createNotification` at 5 sites** (consolidating the 4 old inline inserts + 1 new): **booking_new** is NEW — `lib/ical/sync.ts` `insertImported` now `.select("id").single()` and returns `{ outcome, bookingId }`, and a successful OTA import raises one `booking_new` keyed on the new booking id (dedupe-safe on re-sync). **sync_error** (sync.ts `captureConflict`), **payment_received** (`razorpay/verify`), **whatsapp_failed** (`whatsapp-send` `supabaseSink.notifyFailure`), and **renewal_due** (`billing/renewal-reminders`) all now call `createNotification` instead of an inline insert. Existing dedupe/idempotency preserved everywhere (renewal keeps its stricter 8-day pre-check; verify stays best-effort so a notification failure can't break activation; whatsapp keeps one-per-property-per-run).
+- **Demo final pass**: `components/shell/DemoBanner.tsx` now self-limits to the four tab roots (`/today`, `/calendar`, `/bookings`, `/settings`) via `usePathname()` and renders once in **`app/(tabs)/layout.tsx`** (removed from `TodayView`, which gains the bell). `lib/demo-store.ts` adds `demoBookingCapReached` (≥ `FREE_BOOKING_LIMIT` non-cancelled) enforced inside `evaluateDemoCreate` → a `QuotaExceeded` result the existing `QuickAddForm` upsell already handles; a sessionStorage OCR counter (`recordDemoScan`/`demoOcrCapReached`, `DEMO_OCR_KEY`) the demo branch of `useOcrScan` honours (10 scans → `capped`); and `clearAllDemoState()` (cookie + store + scan counter + notification seed), called from `SignupForm` on a successful signup-from-demo (demo data is NOT migrated).
+- **Build-break fix (mine, lead):** the coder skipped `npm run build`, which caught a server/client boundary error — server routes (sync, razorpay, billing) now import `createNotification` → `lib/demo-mode.ts`, which exported the `useDemoMode` React hook, dragging `useEffect`/`useState` into a Server Component. Extracted the hook to **`lib/hooks/useDemoMode.ts`** so `lib/demo-mode.ts` is React-free and server-importable (same reason `middleware.ts` inlines the cookie string). `DemoBanner` imports the hook from the new path.
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| One `createNotification(client, …)` the caller threads its own client into | Every alert site already had a service-role client; making a second one (or reading the service key in a shared module) was needless. Consolidates 4 inline inserts into one dedupe-aware write |
+| 24h dedupe only when there's a `related_entity_id` to key on | Property-level alerts (whatsapp_failed) have no entity; their once-per-run guarantee already lives in the executor. Keyed alerts (sync, booking, payment, renewal) can't double-fire on a daily re-run |
+| PURE `shouldDedupe` / `groupNotifications` separated from the I/O | The codebase's pure-core pattern — the tester unit-tests the 24h window and the day-bucketing with injected `now`, no DB |
+| `useDemoMode` hook moved OUT of `lib/demo-mode.ts` | `demo-mode.ts` must be React-free so server code can reach `isDemoMode` transitively (via notifications.ts) without Next flagging a client hook in a Server Component |
+| DemoBanner rendered once in the tabs layout, self-limiting by pathname | "Tab pages only" without repeating `<DemoBanner/>` on every page or leaking onto sub-routes |
+
+### Gates
+- `npx tsc --noEmit` — 0 errors.
+- `npx next lint` — no warnings or errors.
+- `npm run audit:tokens` — all hex within the 23-token palette.
+- `npm test` — **212 passed / 1 skipped** (was 189; +23 across `__tests__/notifications.test.ts` — the 24h dedupe window, day-bucketing boundaries incl. 7-day floor, `metaFor` fallback, `createNotification` dedupe via a fake client, demo mark-read/count, a "no `getBrowserClient` in demo" spy + the non-demo contrast, and the 30-booking / 10-scan caps — and `__tests__/NotificationBell.test.tsx` — brick dot present at count>0, absent at 0).
+- `npm run build` — succeeds after the demo-mode fix; all 8 API routes + `/today` present (pre-existing Edge `process.version` warning from `@supabase/ssr` in middleware only).
+
+### Notes / gaps (accepted for v1)
+- **`conflict_blocked` skipped** (was optional) — raising it from `lib/actions/bookings.ts` would mean constructing a service-role client inside the user-session booking-create hot path (INSERT is service-role-only); the conflict is already surfaced inline in the form (Flow B). The type + meta exist, so it's ready if wired later.
+- **2-room demo limit** — nothing to wire: the demo seeds 2 rooms and has no add-room flow. (The real room cap stays enforced at onboarding per Phase 9.)
+- **Demo `booking_new` body** is generic ("An Airbnb booking…") since the seed is static; real `booking_new` names the OTA + dates.
+
+### Next phase
+Settings polish (S1) / account + sign-out, or the deferred webhook + abandoned-checkout sweep (Phase 9 gaps). Notifications are now feature-complete for v1.
+
+---
+
 ## Phase 9 — paywall + Razorpay (one-time Orders) (2026-06-10)
 
 > StayDocs Pro now has a real paywall and a working Razorpay money path. Free
