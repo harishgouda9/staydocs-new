@@ -45,6 +45,8 @@ export interface CalendarCellProps {
   guestInitial?: string;
   /** Pre-formatted compact price for an available cell, e.g. "₹2.5K". */
   price?: string;
+  /** Show the note dot indicator when true. */
+  hasNote?: boolean;
   /** Anchor id (set "cal-today" on today) so the ScrollToToday FAB can find it. */
   anchorId?: string;
   /** True when the cell can be tapped/blocked (available/today/blocked). */
@@ -62,6 +64,7 @@ export function CalendarCell({
   source,
   guestInitial,
   price,
+  hasNote,
   anchorId,
   selectable,
   ariaLabel,
@@ -119,6 +122,16 @@ export function CalendarCell({
         >
           {guestInitial}
         </span>
+      )}
+
+      {hasNote && (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute right-1 top-1 h-[6px] w-[6px] rounded-full bg-ink-3",
+            state === "today" && "ring-1 ring-inset ring-surface",
+          )}
+        />
       )}
 
       {booked && (

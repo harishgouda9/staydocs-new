@@ -24,11 +24,18 @@ export function cryptoId(): string {
 
 /**
  * Build the optimistic row from form input. Its id IS the client_id we send, so
- * the server's idempotent replay lines up. `_pending` marks it as not-yet-saved.
+ * the server's idempotent replay lines up. `_pending` marks an online save in
+ * flight; `pendingSync` (set when offline, F8) instead marks it saved-on-device
+ * and queued for replay — the two render differently ("Saving…" vs "Saved offline").
  */
-export function makeOptimisticBooking(input: BookingInput, rooms: readonly RoomRow[]): ActiveBooking {
+export function makeOptimisticBooking(
+  input: BookingInput,
+  rooms: readonly RoomRow[],
+  opts?: { pendingSync?: boolean },
+): ActiveBooking {
   const id = input.clientId ?? cryptoId();
   const room = rooms.find((r) => r.id === input.roomId);
+  const pendingSync = opts?.pendingSync ?? false;
   return {
     id,
     client_id: id,
@@ -43,7 +50,8 @@ export function makeOptimisticBooking(input: BookingInput, rooms: readonly RoomR
     paid_amount: input.paidAmount ?? null,
     source: input.source,
     status: "confirmed",
-    _pending: true,
+    _pending: !pendingSync,
+    _pendingSync: pendingSync || undefined,
   };
 }
 
@@ -73,16 +81,31 @@ export function applyOverrideOptimistic(data: BookingsData, input: OverrideInput
 
   for (const date of input.dates) {
     const prev = data.overrides.find((o) => o.room_id === input.roomId && o.date === date);
+
     const is_blocked = input.isBlocked !== undefined ? input.isBlocked : (prev?.is_blocked ?? false);
-    const price_override = input.priceOverride !== undefined ? input.priceOverride : (prev?.price_override ?? null);
-    if (!is_blocked && price_override == null) continue; // cleared — drop it
+    const price_override =
+      input.priceOverride !== undefined ? input.priceOverride : (prev?.price_override ?? null);
+
+    // Note is independent. Undefined => keep as-is. null/empty => clear.
+    const note =
+      input.note !== undefined
+        ? input.note === null || String(input.note).trim() === ""
+          ? null
+          : String(input.note).trim()
+        : (prev?.note ?? null);
+
+    // Fully cleared (no block, no price, no note) => drop it.
+    if (!is_blocked && price_override == null && note == null) continue;
+
     next.push({
       id: prev?.id ?? cryptoId(),
       room_id: input.roomId,
       date,
       is_blocked,
       price_override,
+      note,
     });
   }
+
   return { ...data, overrides: next };
 }

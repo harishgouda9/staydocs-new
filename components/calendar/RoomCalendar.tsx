@@ -6,6 +6,7 @@ import { ArrowLeft, CalendarCheck } from "lucide-react";
 import { CalendarCell } from "@/components/calendar/CalendarCell";
 import { ActionPanel } from "@/components/calendar/ActionPanel";
 import { useHideFab } from "@/components/shell/FabVisibility";
+import { BookingQuickAddSheet } from "@/components/sheets/BookingQuickAddSheet";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useSetDayOverride } from "@/lib/hooks/useDayOverrides";
 import {
@@ -16,7 +17,7 @@ import {
   resolveCellState,
 } from "@/lib/calendar";
 import type { ActiveBooking } from "@/lib/bookings";
-import { formatDateIN, formatINR, todayIST } from "@/lib/utils";
+import { addDays, formatDateIN, formatINR, todayIST } from "@/lib/utils";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const MONTHS_SHOWN = 6;
@@ -35,9 +36,12 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   const setOverride = useSetDayOverride();
   const [today] = useState(todayIST);
 
+  const [bookingSheetOpen, setBookingSheetOpen] = useState(false);
+  const [bookingPrefill, setBookingPrefill] = useState<{ roomId: string; checkIn: string; checkOut: string } | null>(null);
+
   const room = data?.rooms.find((r) => r.id === roomId);
 
-  const { nights, blockedSet, priceMap } = useMemo(() => {
+  const { nights, blockedSet, priceMap, noteMap } = useMemo(() => {
     const roomBookings = (data?.bookings ?? []).filter((b) => b.room_id === roomId);
     const roomOverrides = (data?.overrides ?? []).filter((o) => o.room_id === roomId);
     return {
@@ -46,6 +50,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
       priceMap: new Map(
         roomOverrides.filter((o) => o.price_override != null).map((o) => [o.date, o.price_override as number]),
       ),
+      noteMap: new Map(roomOverrides.filter((o) => o.note != null && o.note.trim() !== "").map((o) => [o.date, o.note as string])),
     };
   }, [data, roomId]);
 
@@ -55,6 +60,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const anchorRef = useRef<string | null>(null);
   const draggingRef = useRef(false);
+  const dragCrossedRef = useRef(false);
 
   const canSelect = useCallback(
     (date: string) => isSelectable(date, today, nights.get(date) ?? null),
@@ -66,6 +72,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
       if (!canSelect(date)) return;
       anchorRef.current = date;
       draggingRef.current = true;
+      dragCrossedRef.current = false;
       setSelection(new Set([date]));
     },
     [canSelect],
@@ -74,6 +81,17 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   const extendTo = useCallback(
     (date: string) => {
       if (!draggingRef.current || !anchorRef.current) return;
+
+      // Drag threshold rule: must cross at least one other cell to count as a
+      // drag. Until then, pointer moves should not turn the tap into a range.
+      if (!dragCrossedRef.current) {
+        if (date !== anchorRef.current) {
+          dragCrossedRef.current = true;
+        } else {
+          return;
+        }
+      }
+
       const range = datesInRange(anchorRef.current, date).filter(canSelect);
       setSelection(new Set(range));
     },
@@ -82,6 +100,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const clearSelection = useCallback(() => {
     draggingRef.current = false;
+    dragCrossedRef.current = false;
     anchorRef.current = null;
     setSelection(new Set());
   }, []);
@@ -90,6 +109,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   useEffect(() => {
     const onUp = () => {
       draggingRef.current = false;
+      dragCrossedRef.current = false;
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") clearSelection();
@@ -120,11 +140,26 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   useHideFab(panelOpen);
 
   const allBlocked = panelOpen && selectedDates.every((d) => blockedSet.has(d));
+
+  const hasUnavailable = panelOpen && selectedDates.some((d) => nights.get(d) != null || blockedSet.has(d));
+  const hasBlocked = panelOpen && selectedDates.some((d) => blockedSet.has(d));
+
   const currentPrice = useMemo(() => sharedPrice(selectedDates, priceMap), [selectedDates, priceMap]);
 
-  const apply = (fields: { isBlocked?: boolean; priceOverride?: number | null }) => {
+  const apply = (fields: { isBlocked?: boolean; priceOverride?: number | null; note?: string | null }) => {
     if (selectedDates.length === 0) return;
     setOverride.mutate({ roomId, dates: selectedDates, ...fields });
+  };
+
+  const onBook = () => {
+    const first = selectedDates[0];
+    const last = selectedDates[selectedDates.length - 1];
+    setBookingPrefill({ roomId, checkIn: first, checkOut: addDays(last, 1) });
+    setBookingSheetOpen(true);
+  };
+
+  const onAddNote = (note: string) => {
+    apply({ note });
   };
 
   if (isLoading) return <CalendarSkeleton />;
@@ -190,6 +225,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
                     source={booking?.source}
                     guestInitial={booking ? booking.guest_name.charAt(0).toUpperCase() : undefined}
                     price={state === "available" ? formatINR(price, true) : undefined}
+                    hasNote={noteMap.get(date) != null}
                     ariaLabel={`${formatDateIN(date)} ${state}`}
                     onPointerDown={(e) => {
                       e.preventDefault();
@@ -222,16 +258,30 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
         </button>
       )}
 
-      {panelOpen && (
+      {panelOpen && room && (
         <ActionPanel
           dates={selectedDates}
           allBlocked={allBlocked}
+          hasUnavailable={hasUnavailable}
+          hasBlocked={hasBlocked}
           currentPrice={currentPrice}
           defaultPrice={room.default_price}
           pending={setOverride.isPending}
+          onBook={onBook}
           onToggleBlock={() => apply({ isBlocked: !allBlocked })}
           onSavePrice={(price) => apply({ priceOverride: price })}
+          onAddNote={(note) => onAddNote(note)}
           onClose={clearSelection}
+        />
+      )}
+
+      {bookingSheetOpen && bookingPrefill && (
+        <BookingQuickAddSheet
+          open={bookingSheetOpen}
+          onClose={() => setBookingSheetOpen(false)}
+          roomId={bookingPrefill.roomId}
+          checkIn={bookingPrefill.checkIn}
+          checkOut={bookingPrefill.checkOut}
         />
       )}
     </main>

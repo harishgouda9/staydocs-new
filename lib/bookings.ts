@@ -84,7 +84,12 @@ export interface ActiveBooking {
   paid_amount: number | null;
   source: BookingSource;
   status: BookingStatus;
+  /** Optimistic row not yet confirmed by the server (online save in flight). */
   _pending?: boolean;
+  /** Saved offline and queued — syncs on reconnect (F8, 02-TRD §6B). */
+  _pendingSync?: boolean;
+  /** A queued change hit a sync-time conflict — needs the owner's attention. */
+  _needsAttention?: boolean;
 }
 
 /**
@@ -98,6 +103,7 @@ export interface DayOverride {
   date: string;
   price_override: number | null;
   is_blocked: boolean | null;
+  note: string | null;
 }
 
 /** Everything Today, the calendar, and the form need from one fetch (real or demo). */
@@ -118,6 +124,8 @@ export interface OverrideInput {
   isBlocked?: boolean;
   /** Per-night price, or null to clear it. Leave undefined to keep as-is. */
   priceOverride?: number | null;
+  /** Optional independent note for each selected date. Empty string clears. */
+  note?: string | null;
 }
 
 /** Serializable outcome of an override write — safe to return from a server action. */

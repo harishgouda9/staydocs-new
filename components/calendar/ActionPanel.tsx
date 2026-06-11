@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Ban, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { NoteSheet } from "@/components/sheets/NoteSheet";
 import { formatDateIN, formatINR } from "@/lib/utils";
 
 /**
@@ -13,28 +14,52 @@ import { formatDateIN, formatINR } from "@/lib/utils";
  * open the bottom-nav FAB is hidden (see RoomCalendar).
  */
 export interface ActionPanelProps {
-  /** Selected, blockable dates (today-or-future, not booked), ascending. */
+  /** Selected, ascending dates (tap or multi-drag), half-open booking nights. */
   dates: string[];
   /** True when every selected date is already blocked. */
   allBlocked: boolean;
+
+  /** True when selection contains any booked OR blocked night (disables booking). */
+  hasUnavailable: boolean;
+
+  /** True when selection contains any blocked night (for copy). */
+  hasBlocked: boolean;
+
   /** Current price for the selection (shared), or null/undefined if mixed/none. */
   currentPrice: number | null;
+
   /** Room's default nightly price, shown as the input placeholder. */
   defaultPrice: number;
+
   pending: boolean;
+
+  /** Opens the booking flow (QuickAdd) with correct prefill. */
+  onBook: () => void;
+
+  /** Block/unblock the selected nights. */
   onToggleBlock: () => void;
+
+  /** Persist per-night price override (null clears). */
   onSavePrice: (price: number | null) => void;
+
+  /** Opens the note sheet; note persistence happens upstream. */
+  onAddNote: (note: string) => void;
+
   onClose: () => void;
 }
 
 export function ActionPanel({
   dates,
   allBlocked,
+  hasUnavailable,
+  hasBlocked,
   currentPrice,
   defaultPrice,
   pending,
+  onBook,
   onToggleBlock,
   onSavePrice,
+  onAddNote,
   onClose,
 }: ActionPanelProps) {
   const [price, setPrice] = useState(currentPrice != null ? String(currentPrice) : "");
@@ -47,6 +72,14 @@ export function ActionPanel({
   const trimmed = price.trim();
   const parsed = trimmed === "" ? null : Number(trimmed);
   const priceValid = parsed === null || (Number.isFinite(parsed) && parsed >= 0);
+
+  const [noteOpen, setNoteOpen] = useState(false);
+
+  // When ActionPanel opens for a different selection, reset note sheet state.
+  const firstSelected = dates[0];
+  useEffect(() => {
+    setNoteOpen(false);
+  }, [dates.length, firstSelected]);
 
   return (
     <div className="fixed inset-0 z-40">
@@ -79,26 +112,42 @@ export function ActionPanel({
           </button>
         </div>
 
-        <Button
-          type="button"
-          fullWidth
-          variant={allBlocked ? "sage" : "ink"}
-          loading={pending}
-          onClick={onToggleBlock}
-          className="mt-4"
-        >
-          {allBlocked ? (
-            <>
-              <Check size={18} strokeWidth={1.75} />
-              Open these dates
-            </>
-          ) : (
-            <>
-              <Ban size={18} strokeWidth={1.75} />
-              Block these dates
-            </>
+        <div className="mt-4 space-y-2">
+          <Button type="button" fullWidth variant="ink" loading={pending} disabled={hasUnavailable || pending} onClick={onBook}>
+            Book these dates
+          </Button>
+
+          {hasUnavailable && (
+            <p className="text-[12px] text-ink-3">
+              Selection includes {hasBlocked ? "booked/blocked" : "booked"} nights.{" "}
+              <span className="text-sage font-medium">Select free dates</span>.
+            </p>
           )}
-        </Button>
+
+          <Button
+            type="button"
+            fullWidth
+            variant={allBlocked ? "sage" : "secondary"}
+            loading={pending}
+            onClick={onToggleBlock}
+          >
+            {allBlocked ? (
+              <>
+                <Check size={18} strokeWidth={1.75} />
+                Open these dates
+              </>
+            ) : (
+              <>
+                <Ban size={18} strokeWidth={1.75} />
+                Block these dates
+              </>
+            )}
+          </Button>
+
+          <Button type="button" fullWidth variant="secondary" disabled={pending} onClick={() => setNoteOpen(true)}>
+            Add a note
+          </Button>
+        </div>
 
         <div className="mt-4">
           <div className="flex items-end gap-2">
@@ -124,6 +173,18 @@ export function ActionPanel({
           <p className="mt-1.5 text-[12px] text-ink-3">Leave empty and save to use the room&apos;s usual price.</p>
         </div>
       </div>
+
+      {noteOpen && (
+        <NoteSheet
+          open={noteOpen}
+          onClose={() => setNoteOpen(false)}
+          initialNote={null}
+          onSave={(note: string) => {
+            onAddNote(note);
+            setNoteOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

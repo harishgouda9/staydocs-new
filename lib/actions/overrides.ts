@@ -15,7 +15,7 @@ import { getCurrentUser, getServerClient } from "@/lib/supabase";
 import type { DayOverride, OverrideInput, OverrideResult } from "@/lib/bookings";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const OVERRIDE_COLUMNS = "id,room_id,date,price_override,is_blocked";
+const OVERRIDE_COLUMNS = "id,room_id,date,price_override,is_blocked,note";
 
 function authFailure(): OverrideResult {
   return { ok: false, kind: "AuthError", friendly: "Your session expired. Please sign in again." };
@@ -30,6 +30,7 @@ interface OverrideRow {
   date: string;
   price_override: number | null;
   is_blocked: boolean | null;
+  note: string | null;
 }
 
 /** Block/unblock and/or price the given dates of a room. */
@@ -59,14 +60,34 @@ export async function setDayOverrides(input: OverrideInput): Promise<OverrideRes
 
   const existing = new Map((existingRows ?? []).map((r) => [(r as OverrideRow).date, r as OverrideRow]));
 
-  const toUpsert: Array<{ room_id: string; date: string; is_blocked: boolean; price_override: number | null }> = [];
+  const toUpsert: Array<{
+    room_id: string;
+    date: string;
+    is_blocked: boolean;
+    price_override: number | null;
+    note: string | null;
+  }> = [];
   const toClear: string[] = [];
   for (const date of dates) {
     const prev = existing.get(date);
     const isBlocked = input.isBlocked !== undefined ? input.isBlocked : (prev?.is_blocked ?? false);
     const price = input.priceOverride !== undefined ? input.priceOverride : (prev?.price_override ?? null);
-    if (!isBlocked && price == null) toClear.push(date);
-    else toUpsert.push({ room_id: input.roomId, date, is_blocked: isBlocked, price_override: price });
+
+    // Note is independent of block/price. Undefined => keep as-is.
+    // null/empty => clear.
+    const note =
+      input.note !== undefined
+        ? input.note === null || input.note.trim() === ""
+          ? null
+          : input.note.trim()
+        : (prev?.note ?? null);
+
+    // Fully cleared row: delete it to keep the table tidy.
+    if (!isBlocked && price == null && note == null) {
+      toClear.push(date);
+    } else {
+      toUpsert.push({ room_id: input.roomId, date, is_blocked: isBlocked, price_override: price, note });
+    }
   }
 
   if (toClear.length > 0) {
@@ -90,6 +111,7 @@ export async function setDayOverrides(input: OverrideInput): Promise<OverrideRes
     date: r.date,
     price_override: r.price_override,
     is_blocked: r.is_blocked,
+    note: r.note,
   }));
   return { ok: true, overrides };
 }

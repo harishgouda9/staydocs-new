@@ -138,7 +138,7 @@ describe("applyOverrideOptimistic — cache transform with rollback safety", () 
   it("drops a row when block and price are both cleared", () => {
     const prev: BookingsData = {
       ...base(),
-      overrides: [{ id: "o1", room_id: "room-a", date: "2026-06-20", price_override: null, is_blocked: true }],
+      overrides: [{ id: "o1", room_id: "room-a", date: "2026-06-20", price_override: null, is_blocked: true, note: null }],
     };
     const next = applyOverrideOptimistic(prev, { roomId: "room-a", dates: ["2026-06-20"], isBlocked: false });
     expect(next.overrides).toHaveLength(0);

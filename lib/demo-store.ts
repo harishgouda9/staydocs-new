@@ -77,7 +77,7 @@ export function seedStore(today: string = todayIST()): DemoStore {
 
   // One owner-blocked night so the calendar shows the blocked state in the demo.
   const overrides: DayOverride[] = [
-    { id: cryptoId(), room_id: garden.id, date: addDays(today, 9), price_override: null, is_blocked: true },
+    { id: cryptoId(), room_id: garden.id, date: addDays(today, 9), price_override: null, is_blocked: true, note: null },
   ];
 
   return { rooms: [seaView, garden], bookings, overrides };
@@ -351,16 +351,37 @@ export function applyDemoOverrides(store: DemoStore, input: OverrideInput): DayO
   for (const date of input.dates) {
     let row = store.overrides.find((o) => o.room_id === input.roomId && o.date === date);
     if (!row) {
-      row = { id: cryptoId(), room_id: input.roomId, date, price_override: null, is_blocked: false };
+      row = {
+        id: cryptoId(),
+        room_id: input.roomId,
+        date,
+        price_override: null,
+        is_blocked: false,
+        note: null,
+      };
       store.overrides.push(row);
     }
+
     if (input.isBlocked !== undefined) row.is_blocked = input.isBlocked;
+
     if (input.priceOverride !== undefined) row.price_override = input.priceOverride;
+
+    // Note is independent. Undefined => keep, null/empty => clear.
+    if (input.note !== undefined) {
+      if (input.note === null) {
+        row.note = null;
+      } else {
+        const trimmed = input.note.trim();
+        row.note = trimmed === "" ? null : trimmed;
+      }
+    }
+
     touched.push(row);
   }
+
   // Drop rows that no longer carry any override (keeps the store clean).
-  store.overrides = store.overrides.filter((o) => o.is_blocked || o.price_override != null);
-  return touched.filter((o) => o.is_blocked || o.price_override != null);
+  store.overrides = store.overrides.filter((o) => o.is_blocked || o.price_override != null || (o.note ?? null) != null);
+  return touched.filter((o) => o.is_blocked || o.price_override != null || (o.note ?? null) != null);
 }
 
 /** Block/unblock or price demo dates. Never throws (02-TRD §7). */
