@@ -55,9 +55,11 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Run on app routes only; skip static assets, image optimizer, favicon, and the
-  // PUBLIC tokenized iCal export feed (no session — it must stay fast + cacheable).
+  // Run on app routes only; skip static assets, image optimizer, favicon, the
+  // PUBLIC tokenized iCal export feed (no session — fast + cacheable), the PWA
+  // assets (manifest / service worker / Workbox), the /offline fallback, and the
+  // /api/health probe — none of those should pay for or depend on an auth refresh.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/ical/export|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-.*\\.js|api/ical/export|api/health|offline|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

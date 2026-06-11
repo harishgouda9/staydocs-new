@@ -5,6 +5,84 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Phase 11 — offline-first + performance + PWA + monitoring (2026-06-12)
+
+> The front desk keeps working with no connection. The last-known Today / Bookings /
+> Calendar now render instantly on a cold OFFLINE launch (the React Query cache is
+> persisted to IndexedDB), and add / edit / cancel / mark-paid / block all work
+> offline: each applies optimistically, is queued in an IndexedDB outbox keyed on the
+> booking's `client_id`, and shows a "Saved offline" marker. On reconnect the queue
+> replays oldest-first through the SAME conflict-checked server actions a live write
+> uses — so the double-booking guarantee still runs. A booking that loses a race at
+> sync time is never dropped: it's captured to `sync_conflicts` and surfaced in the
+> existing channels conflict UI for the owner to resolve. The copy is honest about the
+> boundary — the instant guarantee is online; offline saves are provisional until they
+> sync. Plus: installable PWA (manifest + maskable icons + offline page + service-worker
+> runtime caching), Sentry (PII-scrubbed, no replay, traces 0.1) + PostHog (IDs only) +
+> `/api/health`, per-route error boundaries, lazy-loaded heavy screens, and
+> `prefers-reduced-motion`. Tagged **v1.0.0**.
+
+### What changed
+- **No migration needed.** `bookings.client_id uuid unique` + `updated_at` (0001) and
+  `sync_conflicts` (0002, nullable `channel_id`) already carried the F8 forward-compatible
+  shape, so the offline queue + conflict capture reuse them as-is.
+- **Offline core (`lib/offline/`)** — `types.ts` (pure `OutboxItem` union + `targetLocalId`),
+  `replay.ts` (PURE: local→server id remap, `classifyResult`, exponential `backoffMs`, and the
+  `replayOutbox` orchestrator with injected runners + sinks — fully unit-tested with no browser),
+  `db.ts`/`outbox.ts` (IndexedDB via the already-installed `idb`, guarded to no-op under SSR /
+  private-mode), `persister.ts` (query-cache Persister), `online.ts` (`isOffline` + `useOnlineStatus`).
+- **`lib/actions/sync.ts`** (new) — `reportOfflineConflict`: verifies room ownership on the
+  user client, then SERVICE-ROLE inserts the `sync_conflicts` row (authenticated has no INSERT
+  grant) + a `sync_error` notification. Never throws across the boundary.
+- **Mutations** (`useBookingMutations`, `useDayOverrides`) — each `mutationFn` branches to
+  `enqueue` + keep the optimistic `_pendingSync` row when offline; `onSettled` invalidation is
+  guarded `if (isOffline()) return` so a paused refetch can't strand a pending row.
+- **`QueryProvider`** → `PersistQueryClientProvider` (IndexedDB, 24h, gcTime=maxAge,
+  `mutations.networkMode:"always"`, `refetchOnReconnect:false`, never persists demo data).
+  **`OfflineSyncProvider`** (in the tabs layout, inside the cache) drains the outbox on
+  `online`/mount then reconciles. **`OfflineBanner`** + per-row "Saved offline" / "Needs
+  attention" markers + a Quick Add offline hint carry the guarantee-boundary copy.
+- **PWA** — `next.config.js` `runtimeCaching` (Supabase GET → StaleWhileRevalidate, fonts/images
+  → CacheFirst, navigations → NetworkFirst) + `fallbacks:{document:"/offline"}` +
+  `instrumentationHook`. `public/manifest.json` (start_url /today, standalone, portrait, #FBF9F6,
+  192+512 maskable). `scripts/gen-icons.mjs` (sharp) generates the icons from the brand mark.
+  `app/offline/page.tsx`. Layout `manifest`/apple-touch/`appleWebApp` metadata. Middleware
+  matcher excludes manifest / sw / workbox / api/health / offline.
+- **Monitoring** — Sentry manual init (no `withSentryConfig`, lower build risk): `instrumentation.ts`
+  → `sentry.server.config.ts` / `sentry.edge.config.ts`; browser via `MonitoringInit`. Single PII
+  scrubber `lib/monitoring/sentry.ts` `scrubEvent` (strip cookies + auth headers, user→id only),
+  `sendDefaultPii:false`, `tracesSampleRate:0.1`, no Replay. PostHog `lib/analytics.ts` (IDs only,
+  autocapture + recording off) with pure `lib/monitoring/pii.ts` `stripPii` backstop. `app/api/health`.
+- **Perf/errors** — `app/error.tsx` + `app/(tabs)/error.tsx` + `app/global-error.tsx` (RouteError →
+  `Sentry.captureException` + `friendlyMessage`); NotificationDrawer + FromScreenshot lazy-loaded
+  (`next/dynamic`); `prefers-reduced-motion` in globals.css.
+- **Tests** — `offline-replay.test.ts` (the airplane-mode flow: syncs an offline walk-in; a sync-time
+  conflict is captured not dropped; in-order replay remaps a later edit onto the new server id; auth
+  stops the batch; thrown errors are retryable), `monitoring.test.ts` (Sentry scrubber + PostHog
+  IDs-only), `manifest.test.ts` (installability fields + icons exist).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| `mutations.networkMode: "always"` | Default `online` PAUSES the `mutationFn` offline, so the enqueue branch would never run. Queries stay `online` (hold cache, don't error). |
+| Guard `onSettled` invalidation when offline | An offline invalidate creates a paused refetch that resumes on reconnect and could drop the pending row BEFORE replay; the OfflineSyncProvider is the single reconcile point. |
+| Conflict → `sync_conflicts` (not kept in the active cache) | "Never drop the entry" = preserve it durably in the conflict queue + alert, reusing the Phase 7 UI; the local optimistic row is allowed to clear on the post-replay refetch. |
+| Sentry manual init (no `withSentryConfig`) | Avoids the build-plugin / source-map-upload coupling and keeps a green `next build`; the PII config is identical and centralised. |
+| Don't persist demo data to IndexedDB | Demo lives in sessionStorage; persisting it would leak into a real owner's cache after demo exit. |
+
+### Gates
+- `npm run build` — success; `/offline` static (precached), `/api/health` present, OCR review split to its own 1.4 kB chunk. Generated `sw.js` contains all six runtime caches + the `/offline` fallback.
+- `npx tsc --noEmit` — clean. `npm run lint` — clean (one pre-existing ActionPanel warning). `npm run audit:tokens` — clean.
+- `npx vitest run` — 232 passing / 1 skipped (23 files), incl. the new offline-replay / monitoring / manifest suites.
+- **Manual gates (deploy/QA):** Lighthouse PWA ≥ 90 (structure verified: manifest + SW + offline + maskable icons + viewport/meta); browser airplane-mode add→reconnect→sync (logic unit-covered); a `Sentry.captureException` reaches the project once a US-region DSN is set.
+
+### Note
+This phase shipped alongside an unrelated, concurrent "override notes" feature (`NoteSheet`,
+`DayOverride.note` / `OverrideInput.note`, calendar/overrides/demo-store edits) that was present
+in the working tree and intermingled at the file level in `lib/bookings.ts` + `lib/hooks/optimistic.ts`.
+
+---
+
 ## Phase 10 — notifications + demo final pass (2026-06-11)
 
 > The owner now has one place for everything the app did on their behalf — a bell

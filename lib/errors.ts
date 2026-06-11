@@ -51,6 +51,19 @@ export class ServerError extends AppError {
   }
 }
 
+/**
+ * Friendly, owner-facing copy for ANY caught error (route error boundaries). An
+ * AppError carries its own copy; otherwise we map by shape, never leaking a raw
+ * code or stack (02-TRD §7). Sentence case, no exclamation (04-UIUX-BRIEF).
+ */
+export function friendlyMessage(error: unknown): string {
+  if (error instanceof AppError) return error.friendly;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return "You're offline. Reconnect and try again.";
+  }
+  return "Something went wrong on our end. Please try again.";
+}
+
 interface SupabaseLikeError {
   message?: string;
   status?: number;

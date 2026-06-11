@@ -11,6 +11,7 @@ import { ConflictBanner } from "@/components/forms/ConflictBanner";
 import { UpgradeModal } from "@/components/billing/UpgradeModal";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useCreateBooking } from "@/lib/hooks/useBookingMutations";
+import { useOnlineStatus } from "@/lib/offline/online";
 import { cryptoId } from "@/lib/hooks/optimistic";
 import { findConflicts, getAvailableRooms, isRangeBlocked } from "@/lib/availability";
 import {
@@ -78,6 +79,7 @@ export function QuickAddForm({
 }: QuickAddFormProps) {
   const { data, isLoading } = useBookingsData();
   const create = useCreateBooking();
+  const online = useOnlineStatus();
   // Memoised so the roomHint effect's deps are stable (a fresh `?? []` each render
   // would otherwise re-run it every render).
   const rooms = useMemo(() => data?.rooms ?? [], [data?.rooms]);
@@ -301,13 +303,20 @@ export function QuickAddForm({
 
       {formError && <p className="text-[13px] text-brick">{formError}</p>}
 
+      {!online && (
+        <p className="rounded-card bg-amber-tint px-3 py-2 text-[13px] leading-snug text-ink-2">
+          You&apos;re offline. This booking saves on your device and syncs when you&apos;re back
+          online — the double-booking check runs then.
+        </p>
+      )}
+
       <Button
         type="submit"
         fullWidth
         loading={create.isPending}
         disabled={!roomId || hasConflict || create.isPending}
       >
-        {submitLabel}
+        {online ? submitLabel : "Save offline"}
       </Button>
     </form>
     <UpgradeModal

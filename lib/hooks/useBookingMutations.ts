@@ -32,6 +32,8 @@ import {
   type UpdateBookingInput,
 } from "@/lib/bookings";
 import type { AllBookingsData } from "@/lib/hooks/useAllBookings";
+import { enqueue } from "@/lib/offline/outbox";
+import { isOffline } from "@/lib/offline/online";
 import { bookingKeys } from "./keys";
 import { addOptimistic, makeOptimisticBooking, removeBooking } from "./optimistic";
 
@@ -47,6 +49,14 @@ export function useCreateBooking() {
 
   return useMutation<ActiveBooking, Error, BookingInput, CreateContext>({
     mutationFn: async (input) => {
+      // Offline (F8): don't call the server — enqueue for replay and keep the
+      // optimistic row marked "saved offline". The instant double-booking check
+      // is online; offline saves are provisional until they sync (02-TRD §6B).
+      if (!isDemoMode() && isOffline()) {
+        await enqueue(input.clientId ?? "", { kind: "create", input });
+        const rooms = queryClient.getQueryData<BookingsData>(bookingKeys.active)?.rooms ?? [];
+        return makeOptimisticBooking(input, rooms, { pendingSync: true });
+      }
       const result = isDemoMode() ? demoCreate(input) : await createBooking(input);
       return unwrapBookingResult(result);
     },
@@ -54,7 +64,7 @@ export function useCreateBooking() {
       await queryClient.cancelQueries({ queryKey: bookingKeys.active });
       const previous = queryClient.getQueryData<BookingsData>(bookingKeys.active);
       if (previous) {
-        const optimistic = makeOptimisticBooking(input, previous.rooms);
+        const optimistic = makeOptimisticBooking(input, previous.rooms, { pendingSync: isOffline() });
         queryClient.setQueryData<BookingsData>(bookingKeys.active, addOptimistic(previous, optimistic));
       }
       return { previous };
@@ -65,6 +75,10 @@ export function useCreateBooking() {
       }
     },
     onSettled: () => {
+      // Offline, queries are paused and the optimistic/persisted row is the source
+      // of truth — invalidating would strand a paused refetch that resumes (and
+      // could drop the pending row) before replay runs. Reconcile on reconnect.
+      if (isOffline()) return;
       queryClient.invalidateQueries({ queryKey: bookingKeys.active });
       queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
     },
@@ -84,6 +98,13 @@ export function useUpdateBooking() {
 
   return useMutation<ActiveBooking, Error, UpdateBookingInput, UpdateContext>({
     mutationFn: async (input) => {
+      if (!isDemoMode() && isOffline()) {
+        await enqueue(input.clientId ?? input.id, { kind: "update", input });
+        const patched =
+          queryClient.getQueryData<BookingsData>(bookingKeys.active)?.bookings.find((b) => b.id === input.id) ??
+          queryClient.getQueryData<AllBookingsData>(bookingKeys.lists)?.bookings.find((b) => b.id === input.id);
+        if (patched) return patched;
+      }
       const result = isDemoMode() ? demoUpdate(input) : await updateBooking(input);
       return unwrapBookingResult(result);
     },
@@ -94,6 +115,7 @@ export function useUpdateBooking() {
       const previousActive = queryClient.getQueryData<BookingsData>(bookingKeys.active);
       const previousLists = queryClient.getQueryData<AllBookingsData>(bookingKeys.lists);
 
+      const offline = isOffline();
       const roomsForPatch = previousActive?.rooms ?? previousLists?.rooms ?? [];
       const patch = (b: ActiveBooking): ActiveBooking => {
         if (b.id !== input.id) return b;
@@ -110,7 +132,8 @@ export function useUpdateBooking() {
           total_amount: input.totalAmount ?? null,
           paid_amount: input.paidAmount ?? null,
           source: input.source,
-          _pending: true,
+          _pending: !offline,
+          _pendingSync: offline || undefined,
         };
       };
 
@@ -133,6 +156,7 @@ export function useUpdateBooking() {
       if (context?.previousLists) queryClient.setQueryData(bookingKeys.lists, context.previousLists);
     },
     onSettled: () => {
+      if (isOffline()) return;
       queryClient.invalidateQueries({ queryKey: bookingKeys.active });
       queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
     },
@@ -151,18 +175,26 @@ export function useMarkPaid() {
 
   return useMutation<ActiveBooking, Error, string, MarkPaidContext>({
     mutationFn: async (id) => {
+      if (!isDemoMode() && isOffline()) {
+        await enqueue(id, { kind: "markPaid", id });
+        const patched = queryClient
+          .getQueryData<AllBookingsData>(bookingKeys.lists)
+          ?.bookings.find((b) => b.id === id);
+        if (patched) return patched;
+      }
       const result = isDemoMode() ? demoMarkPaid(id) : await markBalancePaid(id);
       return unwrapBookingResult(result);
     },
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey: bookingKeys.lists });
       const previousLists = queryClient.getQueryData<AllBookingsData>(bookingKeys.lists);
+      const offline = isOffline();
       if (previousLists) {
         queryClient.setQueryData<AllBookingsData>(bookingKeys.lists, {
           ...previousLists,
           bookings: previousLists.bookings.map((b) =>
             b.id === id && b.total_amount != null
-              ? { ...b, paid_amount: b.total_amount }
+              ? { ...b, paid_amount: b.total_amount, _pendingSync: offline || undefined }
               : b,
           ),
         });
@@ -175,6 +207,7 @@ export function useMarkPaid() {
       }
     },
     onSettled: () => {
+      if (isOffline()) return;
       queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
       queryClient.invalidateQueries({ queryKey: bookingKeys.active });
     },
@@ -198,6 +231,13 @@ export function useCancelBooking() {
 
   return useMutation<ActiveBooking, Error, string, CancelContext>({
     mutationFn: async (id) => {
+      if (!isDemoMode() && isOffline()) {
+        await enqueue(id, { kind: "cancel", id });
+        const cancelled = queryClient
+          .getQueryData<AllBookingsData>(bookingKeys.lists)
+          ?.bookings.find((b) => b.id === id);
+        if (cancelled) return cancelled;
+      }
       const result = isDemoMode() ? demoCancel(id) : await cancelBooking(id);
       return unwrapBookingResult(result);
     },
@@ -207,6 +247,7 @@ export function useCancelBooking() {
 
       const previousActive = queryClient.getQueryData<BookingsData>(bookingKeys.active);
       const previousLists = queryClient.getQueryData<AllBookingsData>(bookingKeys.lists);
+      const offline = isOffline();
 
       if (previousActive) {
         queryClient.setQueryData<BookingsData>(bookingKeys.active, removeBooking(previousActive, id));
@@ -215,7 +256,7 @@ export function useCancelBooking() {
         queryClient.setQueryData<AllBookingsData>(bookingKeys.lists, {
           ...previousLists,
           bookings: previousLists.bookings.map((b) =>
-            b.id === id ? { ...b, status: "cancelled" as const } : b,
+            b.id === id ? { ...b, status: "cancelled" as const, _pendingSync: offline || undefined } : b,
           ),
         });
       }
@@ -226,6 +267,7 @@ export function useCancelBooking() {
       if (context?.previousLists) queryClient.setQueryData(bookingKeys.lists, context.previousLists);
     },
     onSettled: () => {
+      if (isOffline()) return;
       queryClient.invalidateQueries({ queryKey: bookingKeys.active });
       queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
     },

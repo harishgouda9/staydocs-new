@@ -36,3 +36,17 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+
+/* Respect the OS "reduce motion" setting (02-TRD §6): neutralise animations,
+   transitions, and smooth-scroll for owners who ask for less movement. The
+   skeleton pulse + sheet/drawer slides collapse to instant, no-jank states. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

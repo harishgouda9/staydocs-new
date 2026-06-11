@@ -1,10 +1,84 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
+
+// Runtime caching (Workbox via next-pwa) — the offline READ side of F8 (02-TRD
+// §6B). The build output (app shell, JS/CSS, the /offline page) is precached
+// automatically; these rules cover what's fetched at runtime:
+//   - Supabase REST GETs (today / bookings / calendar reads) → StaleWhileRevalidate
+//     so a cold offline launch still renders the last-known data. Only GET is
+//     cached; auth/token POSTs are never stored. This is local-device business
+//     data (one reception device), not analytics — PII discipline (§8) governs
+//     Sentry/PostHog, not the device cache.
+//   - Fonts + images/icons → CacheFirst (rarely change; cheap to keep).
+//   - Same-origin navigations → NetworkFirst, falling back to /offline (below).
+const runtimeCaching = [
+  {
+    urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/rest\/v1\/.*/i,
+    method: "GET",
+    handler: "StaleWhileRevalidate",
+    options: {
+      cacheName: "staydocs-supabase-data",
+      expiration: { maxEntries: 200, maxAgeSeconds: 24 * 60 * 60 },
+      cacheableResponse: { statuses: [0, 200] },
+    },
+  },
+  {
+    urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+    handler: "CacheFirst",
+    options: {
+      cacheName: "staydocs-fonts",
+      expiration: { maxEntries: 20, maxAgeSeconds: 365 * 24 * 60 * 60 },
+      cacheableResponse: { statuses: [0, 200] },
+    },
+  },
+  {
+    urlPattern: /\.(?:woff2?|ttf|otf|eot)$/i,
+    handler: "CacheFirst",
+    options: {
+      cacheName: "staydocs-font-files",
+      expiration: { maxEntries: 20, maxAgeSeconds: 365 * 24 * 60 * 60 },
+    },
+  },
+  {
+    urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp|ico)$/i,
+    handler: "CacheFirst",
+    options: {
+      cacheName: "staydocs-images",
+      expiration: { maxEntries: 80, maxAgeSeconds: 30 * 24 * 60 * 60 },
+    },
+  },
+  {
+    urlPattern: /\/_next\/data\/.+\.json$/i,
+    handler: "StaleWhileRevalidate",
+    options: {
+      cacheName: "staydocs-next-data",
+      expiration: { maxEntries: 60, maxAgeSeconds: 24 * 60 * 60 },
+    },
+  },
+  {
+    // Same-origin page navigations. NetworkFirst keeps the shell fresh online and
+    // hands off to fallbacks.document (/offline) when both network and cache miss.
+    urlPattern: ({ request, url }) =>
+      request.mode === "navigate" && url.origin === self.location.origin,
+    handler: "NetworkFirst",
+    options: {
+      cacheName: "staydocs-pages",
+      expiration: { maxEntries: 40, maxAgeSeconds: 24 * 60 * 60 },
+      networkTimeoutSeconds: 5,
+    },
+  },
+];
+
 const withPWA = require("next-pwa")({
   dest: "public",
   register: true,
   skipWaiting: true,
-  // Disabled in dev so `next dev` is fast and the service worker never caches
-  // a stale shell while building. Enabled automatically in production builds.
+  runtimeCaching,
+  // When a navigation can't be served from network or cache, show the offline
+  // page (precached from the build). The instant double-booking guarantee is
+  // online-only — the page says so (02-TRD §6B guarantee boundary).
+  fallbacks: { document: "/offline" },
+  // Disabled in dev so `next dev` is fast and the service worker never caches a
+  // stale shell while building. Enabled automatically in production builds.
   disable: process.env.NODE_ENV === "development",
 });
 
@@ -12,6 +86,8 @@ const withPWA = require("next-pwa")({
 const nextConfig = {
   reactStrictMode: true,
   experimental: {
+    // Enable instrumentation.ts so Sentry initialises at server/edge startup.
+    instrumentationHook: true,
     // Keep node-ical (and its rrule/BigInt-using deps) OUT of the webpack server
     // bundle — bundling mangles them and crashes at import ("o.BigInt is not a
     // function"). Required from node_modules at runtime instead. Only the iCal

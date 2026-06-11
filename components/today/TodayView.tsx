@@ -132,7 +132,11 @@ function BookingRow({ booking }: { booking: ActiveBooking }) {
           {booking.room_name} · {formatDateIN(booking.check_in)} – {formatDateIN(booking.check_out)}
         </p>
       </div>
-      {booking._pending && <span className="text-[12px] text-ink-3">Saving…</span>}
+      {booking._pendingSync ? (
+        <span className="text-[12px] text-ink-3">Saved offline</span>
+      ) : booking._pending ? (
+        <span className="text-[12px] text-ink-3">Saving…</span>
+      ) : null}
     </li>
   );
 }

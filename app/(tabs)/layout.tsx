@@ -1,24 +1,31 @@
 import { QueryProvider } from "@/components/providers/QueryProvider";
+import { OfflineSyncProvider } from "@/components/providers/OfflineSyncProvider";
 import { BottomNav } from "@/components/shell/BottomNav";
 import { DemoBanner } from "@/components/shell/DemoBanner";
+import { OfflineBanner } from "@/components/shell/OfflineBanner";
 import { FabVisibilityProvider } from "@/components/shell/FabVisibility";
 
 /**
  * Tabs shell — wraps every tab in the React Query cache and the bottom nav + FAB.
  * Content is padded by the nav height (h-nav) so nothing hides behind the bar.
- * FabVisibilityProvider wraps both so a screen (the calendar) can hide the FAB.
- * DemoBanner renders once here and self-limits to the four tab roots (Flow E).
+ * OfflineSyncProvider (inside the cache) drains the offline write queue on
+ * reconnect; OfflineBanner shows the offline state. FabVisibilityProvider wraps
+ * both so a screen (the calendar) can hide the FAB. DemoBanner renders once here
+ * and self-limits to the four tab roots (Flow E).
  */
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
   return (
     <QueryProvider>
-      <FabVisibilityProvider>
-        <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
-          <DemoBanner />
-          {children}
-        </div>
-        <BottomNav />
-      </FabVisibilityProvider>
+      <OfflineSyncProvider>
+        <FabVisibilityProvider>
+          <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
+            <DemoBanner />
+            <OfflineBanner />
+            {children}
+          </div>
+          <BottomNav />
+        </FabVisibilityProvider>
+      </OfflineSyncProvider>
     </QueryProvider>
   );
 }

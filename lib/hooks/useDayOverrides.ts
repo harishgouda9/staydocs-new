@@ -14,8 +14,10 @@ import { demoSetOverrides } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/demo-mode";
 import { AppError } from "@/lib/errors";
 import type { BookingsData, OverrideInput } from "@/lib/bookings";
+import { enqueue } from "@/lib/offline/outbox";
+import { isOffline } from "@/lib/offline/online";
 import { bookingKeys } from "./keys";
-import { applyOverrideOptimistic } from "./optimistic";
+import { applyOverrideOptimistic, cryptoId } from "./optimistic";
 
 interface MutationContext {
   previous?: BookingsData;
@@ -27,6 +29,11 @@ export function useSetDayOverride() {
 
   return useMutation<void, Error, OverrideInput, MutationContext>({
     mutationFn: async (input) => {
+      // Offline (F8): queue the block/price change and keep the optimistic patch.
+      if (!isDemoMode() && isOffline()) {
+        await enqueue(cryptoId(), { kind: "block", input });
+        return;
+      }
       const result = isDemoMode() ? demoSetOverrides(input) : await setDayOverrides(input);
       if (!result.ok) throw new AppError(result.kind, result.friendly);
     },
@@ -44,6 +51,7 @@ export function useSetDayOverride() {
       }
     },
     onSettled: () => {
+      if (isOffline()) return; // reconcile on reconnect (offline queries are paused)
       queryClient.invalidateQueries({ queryKey: bookingKeys.active });
     },
   });

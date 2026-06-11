@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AlertTriangle, CloudOff } from "lucide-react";
 import type { ActiveBooking } from "@/lib/bookings";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
 import { cn, formatDateIN, formatINR, nightsBetween } from "@/lib/utils";
@@ -93,6 +94,23 @@ export function BookingCard({ booking }: { booking: ActiveBooking }) {
           )}
           {balance != null && balance <= 0 && (
             <span className="text-[12px] text-sage">Paid in full</span>
+          )}
+        </div>
+      )}
+
+      {/* Row 5: offline sync state (F8) — saved-offline or a sync conflict */}
+      {(booking._needsAttention || booking._pendingSync) && (
+        <div className="mt-2 flex items-center gap-1.5">
+          {booking._needsAttention ? (
+            <>
+              <AlertTriangle size={13} strokeWidth={1.75} className="text-brick" aria-hidden />
+              <span className="text-[12px] text-brick">Needs attention — sync conflict</span>
+            </>
+          ) : (
+            <>
+              <CloudOff size={13} strokeWidth={1.75} className="text-ink-3" aria-hidden />
+              <span className="text-[12px] text-ink-3">Saved offline — will sync</span>
+            </>
           )}
         </div>
       )}
