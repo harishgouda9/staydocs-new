@@ -1,7 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
   LogIn,
@@ -12,9 +10,7 @@ import {
 } from "lucide-react";
 import { Sheet } from "@/components/sheets/Sheet";
 import { useAccount } from "@/lib/hooks/useAccount";
-import { signOut } from "@/lib/supabase";
-import { clearDemoMode } from "@/lib/demo-mode";
-import { resetAnalytics } from "@/lib/analytics";
+import { useAccountActions } from "@/lib/hooks/useAccountActions";
 
 /**
  * Account sheet (03-APP-FLOW T1, Flow E) — opened from the top-bar profile circle.
@@ -28,36 +24,23 @@ import { resetAnalytics } from "@/lib/analytics";
  * is a clean real-account flow, not demo). No Log out in demo (there's no session).
  */
 export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const { data } = useAccount();
   const demo = data?.demo ?? false;
+  const { logout, exitDemo, navigate } = useAccountActions();
 
-  function navigate(path: string) {
+  function go(path: string) {
     onClose();
-    router.push(path);
+    navigate(path);
   }
 
-  async function handleLogout() {
-    // End the session server-safe; clear the local copy of the user's data either
-    // way so nothing leaks into the next person on this device.
-    try {
-      await signOut();
-    } catch {
-      // Already signed out / offline — fall through and clear locally anyway.
-    }
-    resetAnalytics();
-    queryClient.clear();
+  function handleLogout() {
     onClose();
-    router.replace("/login");
+    void logout();
   }
 
-  function exitDemo(path: "/login" | "/signup") {
-    clearDemoMode();
-    resetAnalytics();
-    queryClient.clear();
+  function handleExitDemo(path: "/login" | "/signup") {
     onClose();
-    router.replace(path);
+    exitDemo(path);
   }
 
   return (
@@ -72,7 +55,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
           <div className="mt-4 flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={() => exitDemo("/login")}
+              onClick={() => handleExitDemo("/login")}
               className="flex h-input w-full items-center justify-center gap-2 rounded-pill bg-ink text-[15px] font-medium text-surface"
             >
               <LogIn size={18} strokeWidth={1.75} />
@@ -80,7 +63,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
             </button>
             <button
               type="button"
-              onClick={() => exitDemo("/signup")}
+              onClick={() => handleExitDemo("/signup")}
               className="flex h-input w-full items-center justify-center gap-2 rounded-pill bg-sage text-[15px] font-medium text-surface"
             >
               Create free account
@@ -102,8 +85,8 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
           </div>
 
           <nav className="mt-4 divide-y divide-hairline overflow-hidden rounded-card border border-hairline">
-            <AccountRow icon={UserRound} label="Profile" onClick={() => navigate("/settings/profile")} />
-            <AccountRow icon={Settings} label="Settings" onClick={() => navigate("/settings")} />
+            <AccountRow icon={UserRound} label="Profile" onClick={() => go("/settings/profile")} />
+            <AccountRow icon={Settings} label="Settings" onClick={() => go("/settings")} />
           </nav>
 
           <button

@@ -148,3 +148,10 @@ export async function signOut(): Promise<void> {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 }
+
+/** Update the signed-in user's display name → user metadata (Client Components). */
+export async function updateFullName(fullName: string): Promise<void> {
+  const supabase = getBrowserClient();
+  const { error } = await supabase.auth.updateUser({ data: { full_name: fullName } });
+  if (error) throw error;
+}
