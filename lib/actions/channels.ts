@@ -87,6 +87,50 @@ export async function syncChannelNow(channelId: string): Promise<ChannelActionRe
   return { ok: true, channelId, sync };
 }
 
+export type ManualSyncResult =
+  | { ok: true; channels: number; imported: number; updated: number; conflicts: number }
+  | { ok: false; reason: "auth" | "no_channels" | "error"; friendly: string };
+
+/**
+ * Sync ALL of the signed-in owner's channels now — the Today top-bar "sync"
+ * button. Manual, so it pulls every channel regardless of auto_sync_enabled.
+ *
+ * The channel list is read with the USER's RLS-scoped client, so we can only ever
+ * sync our own property's channels; the actual writes (imported bookings,
+ * conflicts, notifications) run with the service-role client inside syncChannel,
+ * exactly like syncChannelNow. `no_channels` maps the UI to "connect a channel
+ * first to sync" — the same copy the button shows when the route isn't there yet.
+ */
+export async function syncMyChannels(): Promise<ManualSyncResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, reason: "auth", friendly: "Your session expired. Please sign in again." };
+
+  const supabase = await getServerClient();
+  const { data: channels, error } = await supabase.from("channels").select("*");
+  if (error) return { ok: false, reason: "error", friendly: "We couldn't sync right now. Please try again." };
+  if (!channels || channels.length === 0) {
+    return { ok: false, reason: "no_channels", friendly: "Connect a channel first to sync." };
+  }
+
+  let service;
+  try {
+    service = getServiceRoleClient();
+  } catch {
+    return { ok: false, reason: "error", friendly: "Sync isn't available right now." };
+  }
+
+  let imported = 0;
+  let updated = 0;
+  let conflicts = 0;
+  for (const channel of channels as ChannelRow[]) {
+    const r = await syncChannel(service, channel);
+    imported += r.imported;
+    updated += r.updated;
+    conflicts += r.conflicts;
+  }
+  return { ok: true, channels: channels.length, imported, updated, conflicts };
+}
+
 /** Toggle auto-sync on/off for a channel. */
 export async function setChannelAutoSync(channelId: string, enabled: boolean): Promise<ChannelActionResult> {
   const channel = await authorizeChannel(channelId);

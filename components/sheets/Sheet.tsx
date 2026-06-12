@@ -36,7 +36,7 @@ export function Sheet({ open, onClose, title, leading, children }: SheetProps) {
     <div
       aria-hidden={!open}
       className={cn(
-        "fixed inset-0 z-50 transition-opacity duration-200",
+        "fixed inset-0 z-50 transition-opacity duration-200 motion-reduce:transition-none",
         open ? "opacity-100" : "pointer-events-none opacity-0",
       )}
     >
@@ -54,7 +54,7 @@ export function Sheet({ open, onClose, title, leading, children }: SheetProps) {
         className={cn(
           "absolute inset-x-0 bottom-0 mx-auto w-full max-w-[440px]",
           "rounded-t-sheet bg-surface shadow-[0_-8px_40px_rgba(31,29,27,0.18)]",
-          "transition-transform duration-300 ease-out",
+          "transition-transform duration-300 ease-out motion-reduce:transition-none",
           open ? "translate-y-0" : "translate-y-full",
         )}
       >

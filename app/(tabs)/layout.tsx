@@ -4,6 +4,7 @@ import { BottomNav } from "@/components/shell/BottomNav";
 import { DemoBanner } from "@/components/shell/DemoBanner";
 import { OfflineBanner } from "@/components/shell/OfflineBanner";
 import { FabVisibilityProvider } from "@/components/shell/FabVisibility";
+import { ToastProvider } from "@/components/ui/Toast";
 
 /**
  * Tabs shell — wraps every tab in the React Query cache and the bottom nav + FAB.
@@ -18,12 +19,14 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     <QueryProvider>
       <OfflineSyncProvider>
         <FabVisibilityProvider>
-          <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
-            <DemoBanner />
-            <OfflineBanner />
-            {children}
-          </div>
-          <BottomNav />
+          <ToastProvider>
+            <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
+              <DemoBanner />
+              <OfflineBanner />
+              {children}
+            </div>
+            <BottomNav />
+          </ToastProvider>
         </FabVisibilityProvider>
       </OfflineSyncProvider>
     </QueryProvider>
