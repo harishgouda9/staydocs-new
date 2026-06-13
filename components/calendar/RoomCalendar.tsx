@@ -225,7 +225,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
           </Link>
           <div>
             <h1 className="text-[18px] font-semibold text-ink">{room.name}</h1>
-            <p className="text-[12px] text-ink-3">Tap or drag dates to block or price them.</p>
+            <p className="text-[12px] text-ink-3">Tap or drag to pick dates — book, block, price, or note them.</p>
           </div>
         </div>
 

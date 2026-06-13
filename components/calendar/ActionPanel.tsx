@@ -8,10 +8,15 @@ import { NoteSheet } from "@/components/sheets/NoteSheet";
 import { addDays, formatDateIN, formatINR } from "@/lib/utils";
 
 /**
- * Action panel for the room calendar (C2). Appears when dates are selected (tap
- * or multi-drag); blocks/unblocks the nights and sets a per-night price. The
- * backdrop click clears the selection (Esc is handled by the grid). While it's
- * open the bottom-nav FAB is hidden (see RoomCalendar).
+ * Action panel for the room calendar (C2). Appears when dates are selected and
+ * acts on the WHOLE selection — book (one continuous free run), block/unblock,
+ * note, or price the nights.
+ *
+ * It is a NON-MODAL bottom bar (no full-screen backdrop) on purpose: the calendar
+ * behind it stays tappable, so the owner can keep adding/removing dates — a
+ * continuous run or scattered dates — while it's open. Clear with the ✕ here or
+ * the Escape key (handled by the grid). The bottom-nav FAB is hidden while it's
+ * open (see RoomCalendar).
  */
 export interface ActionPanelProps {
   /** Selected, ascending dates (tap or multi-drag), half-open booking nights. */
@@ -89,18 +94,16 @@ export function ActionPanel({
     nights > 0 ? `${formatDateIN(dates[0])} – ${formatDateIN(addDays(dates[nights - 1], 1))}` : "";
 
   return (
-    <div className="fixed inset-0 z-40">
-      <button
-        type="button"
-        aria-label="Clear selection"
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-ink/40"
-      />
+    <>
+      {/* Non-modal bottom bar — deliberately NO full-screen backdrop, so the
+          calendar stays tappable while it's open. That's what lets the owner keep
+          building the selection: tap more dates to add/remove (a continuous run
+          OR scattered dates), then book / block / note them. Dismiss with the ✕
+          here or the Escape key. */}
       <div
         role="dialog"
-        aria-modal="true"
         aria-label="Edit dates"
-        className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-[440px] rounded-t-sheet bg-surface px-5 pb-8 pt-4 shadow-[0_-8px_40px_rgba(31,29,27,0.18)]"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[440px] rounded-t-sheet border-t border-hairline bg-surface px-5 pb-8 pt-4 shadow-[0_-8px_40px_rgba(31,29,27,0.18)]"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -189,7 +192,7 @@ export function ActionPanel({
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 

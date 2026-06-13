@@ -161,6 +161,27 @@ describe("RoomCalendar — scattered selection (non-adjacent)", () => {
   });
 });
 
+describe("RoomCalendar — the action bar stays out of the calendar's way", () => {
+  it("does not cover the grid with a backdrop, so more dates can be added after it opens", async () => {
+    const { container } = renderCalendar();
+    const d1 = addDays(today, 20);
+    const d2 = addDays(today, 24);
+
+    tap(await cellOf(container, d1));
+
+    // The bar is open and bottom-anchored…
+    const bar = screen.getByRole("dialog", { name: "Edit dates" });
+    expect(bar.className).toContain("bottom-0");
+    // …but there is NO full-screen dimming backdrop intercepting calendar taps
+    // (that backdrop used to clear the selection on the next tap).
+    expect(container.querySelector('[class*="bg-ink/40"]')).toBeNull();
+
+    // So tapping another (non-adjacent) date adds it rather than clearing.
+    tap(await cellOf(container, d2));
+    expect(await screen.findByText("2 nights selected")).toBeInTheDocument();
+  });
+});
+
 describe("RoomCalendar — note + price + clear", () => {
   it("adds a note to a date — it persists and the cell shows the note dot", async () => {
     const { container } = renderCalendar();
