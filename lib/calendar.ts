@@ -78,6 +78,34 @@ export function datesInRange(a: string, b: string): string[] {
   return out;
 }
 
+/**
+ * True when ascending ISO dates form ONE unbroken run (each the next calendar
+ * day). Empty / single is trivially contiguous. Drives the C2 "Book" rule — a
+ * booking can't span a gap.
+ *   isContiguous(["2026-08-06","2026-08-07","2026-08-08"]) -> true
+ *   isContiguous(["2026-08-06","2026-08-09"])             -> false
+ */
+export function isContiguous(dates: readonly string[]): boolean {
+  for (let i = 1; i < dates.length; i++) {
+    if (dates[i] !== addDays(dates[i - 1], 1)) return false;
+  }
+  return true;
+}
+
+/**
+ * True when ANY of the dates is already booked or owner-blocked — i.e. not free
+ * to book. `nights` maps a booked night to its booking; `blocked` is the set of
+ * blocked dates (both per-room). Used with isContiguous to gate "Book these
+ * dates": a booking needs one continuous stretch of FREE nights.
+ */
+export function hasBookedOrBlocked(
+  dates: readonly string[],
+  nights: ReadonlyMap<string, unknown>,
+  blocked: ReadonlySet<string>,
+): boolean {
+  return dates.some((d) => nights.get(d) != null || blocked.has(d));
+}
+
 /** One month of the grid: a header label plus Monday-aligned day cells. */
 export interface CalendarMonth {
   /** Stable key, e.g. "2026-06". */

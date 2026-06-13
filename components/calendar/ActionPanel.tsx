@@ -5,7 +5,7 @@ import { Ban, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { NoteSheet } from "@/components/sheets/NoteSheet";
-import { formatDateIN, formatINR } from "@/lib/utils";
+import { addDays, formatDateIN, formatINR } from "@/lib/utils";
 
 /**
  * Action panel for the room calendar (C2). Appears when dates are selected (tap
@@ -19,11 +19,11 @@ export interface ActionPanelProps {
   /** True when every selected date is already blocked. */
   allBlocked: boolean;
 
-  /** True when selection contains any booked OR blocked night (disables booking). */
-  hasUnavailable: boolean;
+  /** True when the selection is ONE continuous run of FREE nights (Book enabled). */
+  canBook: boolean;
 
-  /** True when selection contains any blocked night (for copy). */
-  hasBlocked: boolean;
+  /** True when the selection forms one unbroken run (drives the pill range). */
+  contiguous: boolean;
 
   /** Current price for the selection (shared), or null/undefined if mixed/none. */
   currentPrice: number | null;
@@ -51,8 +51,8 @@ export interface ActionPanelProps {
 export function ActionPanel({
   dates,
   allBlocked,
-  hasUnavailable,
-  hasBlocked,
+  canBook,
+  contiguous,
   currentPrice,
   defaultPrice,
   pending,
@@ -81,6 +81,13 @@ export function ActionPanel({
     setNoteOpen(false);
   }, [dates.length, firstSelected]);
 
+  // Pill copy: a contiguous run reads "3 nights" + the stay range "6 Aug – 9 Aug"
+  // (check-in → check-out); a scattered set reads "4 nights selected" — no range.
+  const nights = dates.length;
+  const pillTitle = `${nights} ${nights === 1 ? "night" : "nights"}${contiguous ? "" : " selected"}`;
+  const pillRange =
+    nights > 0 ? `${formatDateIN(dates[0])} – ${formatDateIN(addDays(dates[nights - 1], 1))}` : "";
+
   return (
     <div className="fixed inset-0 z-40">
       <button
@@ -97,15 +104,15 @@ export function ActionPanel({
       >
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-[17px] font-semibold text-ink">{summarize(dates)}</h2>
+            <h2 className="text-[17px] font-semibold text-ink">{pillTitle}</h2>
             <p className="mt-0.5 text-[13px] text-ink-2">
-              {dates.length} {dates.length === 1 ? "night" : "nights"} selected
+              {contiguous ? pillRange : "Across separate dates"}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label="Clear selection"
             className="-mr-1.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
           >
             <X size={20} strokeWidth={1.75} />
@@ -113,15 +120,12 @@ export function ActionPanel({
         </div>
 
         <div className="mt-4 space-y-2">
-          <Button type="button" fullWidth variant="ink" loading={pending} disabled={hasUnavailable || pending} onClick={onBook}>
+          <Button type="button" fullWidth variant="ink" loading={pending} disabled={!canBook || pending} onClick={onBook}>
             Book these dates
           </Button>
 
-          {hasUnavailable && (
-            <p className="text-[12px] text-ink-3">
-              Selection includes {hasBlocked ? "booked/blocked" : "booked"} nights.{" "}
-              <span className="text-sage font-medium">Select free dates</span>.
-            </p>
+          {!canBook && (
+            <p className="text-[12px] text-ink-3">Pick one continuous stretch of free nights to book.</p>
           )}
 
           <Button
@@ -189,11 +193,3 @@ export function ActionPanel({
   );
 }
 
-/** "12 June", "12–18 June" for a contiguous run, else "5 dates". */
-function summarize(dates: string[]): string {
-  if (dates.length === 0) return "No dates";
-  if (dates.length === 1) return formatDateIN(dates[0]);
-  const first = dates[0];
-  const last = dates[dates.length - 1];
-  return `${formatDateIN(first)} – ${formatDateIN(last)}`;
-}

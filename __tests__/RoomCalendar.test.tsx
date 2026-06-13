@@ -1,59 +1,202 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { render, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RoomCalendar } from "@/components/calendar/RoomCalendar";
-import { resetDemoStore } from "@/lib/demo-store";
-import { addDays, todayIST } from "@/lib/utils";
+import { demoLoad, demoSetOverrides, resetDemoStore } from "@/lib/demo-store";
+import { addDays, formatDateIN, todayIST } from "@/lib/utils";
 
-function renderCalendar() {
+// The booking form pulls in UpgradeModal, which reads useRouter — stub the app
+// router so the form renders without a mounted Next router.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/calendar/demo-room-sea",
+}));
+
+/**
+ * C2 set-based selection + ActionPanel (Phase 4A). Demo mode → the calendar reads
+ * the sessionStorage demo store and never hits the network, so blocks/notes/prices
+ * and a booking all round-trip through the same demo paths the real app uses.
+ */
+function renderCalendar(roomId = "demo-room-sea") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <RoomCalendar roomId="demo-room-sea" />
+      <RoomCalendar roomId={roomId} />
     </QueryClientProvider>,
   );
 }
 
+function cellOf(container: HTMLElement, date: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const el = container.querySelector(`[data-date="${date}"]`);
+    if (!el) throw new Error(`cell ${date} not ready`);
+    return el as HTMLElement;
+  });
+}
+
+/** A pointer drag from one cell to another (datesInRange fills any gap). */
+function drag(start: HTMLElement, end: HTMLElement) {
+  fireEvent.pointerDown(start);
+  fireEvent.pointerEnter(end);
+  fireEvent.pointerUp(end);
+}
+
+/** A tap toggles a single date in/out of the set. */
+function tap(el: HTMLElement) {
+  fireEvent.pointerDown(el);
+  fireEvent.pointerUp(el);
+}
+
+const today = todayIST();
+
 beforeEach(() => {
   resetDemoStore();
-  // Demo mode → demoLoad path, so the calendar never hits the network.
   sessionStorage.setItem("sd_demo", "1");
 });
 
-describe("RoomCalendar — pointer multi-drag selects a range", () => {
-  it("dragging across three future days opens the panel with a 3-night selection", async () => {
+describe("RoomCalendar — selection pill", () => {
+  it("a single tap selects one night (contiguous → range shown)", async () => {
     const { container } = renderCalendar();
-    const today = todayIST();
-    const start = addDays(today, 20);
-    const end = addDays(today, 22);
+    const d = addDays(today, 15);
+    tap(await cellOf(container, d));
 
-    const startCell = await waitFor(() => {
-      const el = container.querySelector(`[data-date="${start}"]`);
-      if (!el) throw new Error("grid not ready");
-      return el as HTMLElement;
-    });
-    const endCell = container.querySelector(`[data-date="${end}"]`) as HTMLElement;
-
-    fireEvent.pointerDown(startCell);
-    fireEvent.pointerEnter(endCell);
-
-    expect(await screen.findByText(/3 nights selected/)).toBeTruthy();
+    expect(await screen.findByText("1 night")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book these dates" })).toBeEnabled();
   });
 
-  it("a single tap selects one date (a tap is not a drag)", async () => {
+  it("dragging across three dates selects a 3-night range with an en-dash range label", async () => {
     const { container } = renderCalendar();
-    const today = todayIST();
-    const day = addDays(today, 15);
+    const start = addDays(today, 20);
+    const end = addDays(today, 22);
+    drag(await cellOf(container, start), await cellOf(container, end));
 
-    const cell = await waitFor(() => {
-      const el = container.querySelector(`[data-date="${day}"]`);
-      if (!el) throw new Error("grid not ready");
-      return el as HTMLElement;
+    expect(await screen.findByText("3 nights")).toBeInTheDocument();
+    const range = `${formatDateIN(start)} – ${formatDateIN(addDays(today, 23))}`;
+    expect(range).toContain("–"); // en-dash, check-in → check-out
+    expect(screen.getByText(range)).toBeInTheDocument();
+  });
+});
+
+describe("RoomCalendar — Book these dates", () => {
+  it("opens the booking form prefilled with the room and the half-open date range", async () => {
+    const { container } = renderCalendar();
+    const start = addDays(today, 20);
+    const end = addDays(today, 22);
+    drag(await cellOf(container, start), await cellOf(container, end));
+
+    fireEvent.click(screen.getByRole("button", { name: "Book these dates" }));
+
+    // The form's availability line is driven by the prefilled room + dates: a
+    // room IS chosen (not "Pick a room…") and check_in→check_out spans 3 nights
+    // (20th → 23rd, half-open). That proves room + check_in/check_out prefill.
+    const dialog = await screen.findByRole("dialog", { name: "Book these dates" });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText((t) => t.includes("Available") && t.includes("3 nights")),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("is disabled when the selection includes a blocked night", async () => {
+    demoSetOverrides({ roomId: "demo-room-sea", dates: [addDays(today, 21)], isBlocked: true });
+    const { container } = renderCalendar();
+    drag(await cellOf(container, addDays(today, 20)), await cellOf(container, addDays(today, 22)));
+
+    expect(await screen.findByText("3 nights")).toBeInTheDocument(); // contiguous…
+    expect(screen.getByRole("button", { name: "Book these dates" })).toBeDisabled(); // …but not free
+    expect(
+      screen.getByText("Pick one continuous stretch of free nights to book."),
+    ).toBeInTheDocument();
+  });
+
+  it("creates a booking from a contiguous selection and marks those cells booked", async () => {
+    const user = userEvent.setup();
+    const { container } = renderCalendar();
+    const start = addDays(today, 25);
+    const checkOut = addDays(today, 27);
+    drag(await cellOf(container, start), await cellOf(container, addDays(today, 26)));
+
+    fireEvent.click(screen.getByRole("button", { name: "Book these dates" }));
+    const dialog = await screen.findByRole("dialog", { name: "Book these dates" });
+
+    // Room + dates come from the prefill (verified above); the owner only adds a
+    // guest name. userEvent fires real input events so RHF picks up the value.
+    await user.type(await within(dialog).findByLabelText("Guest name"), "Test Guest");
+    await user.click(within(dialog).getByRole("button", { name: "Book these dates" }));
+
+    await waitFor(() => {
+      const c = container.querySelector(`[data-date="${start}"]`);
+      expect(c?.getAttribute("data-state")).toBe("upcoming-booked");
+    });
+    expect(
+      demoLoad().bookings.some(
+        (b) => b.room_id === "demo-room-sea" && b.check_in === start && b.check_out === checkOut,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("RoomCalendar — scattered selection (non-adjacent)", () => {
+  it("tapping three non-adjacent dates selects all three, disables Book, and blocks all three", async () => {
+    const { container } = renderCalendar();
+    const d1 = addDays(today, 20);
+    const d2 = addDays(today, 23);
+    const d3 = addDays(today, 26);
+    tap(await cellOf(container, d1));
+    tap(await cellOf(container, d2));
+    tap(await cellOf(container, d3));
+
+    expect(await screen.findByText("3 nights selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book these dates" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Block these dates" }));
+    await waitFor(() => {
+      const blocked = demoLoad()
+        .overrides.filter((o) => o.room_id === "demo-room-sea" && o.is_blocked)
+        .map((o) => o.date)
+        .sort();
+      expect(blocked).toEqual([d1, d2, d3]);
+    });
+  });
+});
+
+describe("RoomCalendar — note + price + clear", () => {
+  it("adds a note to a date — it persists and the cell shows the note dot", async () => {
+    const { container } = renderCalendar();
+    const d = addDays(today, 20);
+    tap(await cellOf(container, d));
+
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    const noteSheet = await screen.findByRole("dialog", { name: "Add a note" });
+    fireEvent.change(within(noteSheet).getByLabelText("Note"), { target: { value: "Maintenance" } });
+    fireEvent.click(within(noteSheet).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      const row = demoLoad().overrides.find((o) => o.room_id === "demo-room-sea" && o.date === d);
+      expect(row?.note).toBe("Maintenance");
+    });
+    await waitFor(() => {
+      const c = container.querySelector(`[data-date="${d}"]`);
+      expect(c?.querySelector(".bg-ink-3")).toBeTruthy(); // the note dot indicator
+    });
+  });
+
+  it("saves a per-night price and clears the selection on Escape", async () => {
+    const { container } = renderCalendar();
+    const d = addDays(today, 20);
+    tap(await cellOf(container, d));
+
+    fireEvent.change(screen.getByLabelText("Price per night"), { target: { value: "3000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      const row = demoLoad().overrides.find((o) => o.room_id === "demo-room-sea" && o.date === d);
+      expect(row?.price_override).toBe(3000);
     });
 
-    fireEvent.pointerDown(cell);
-    fireEvent.pointerUp(cell);
-
-    expect(await screen.findByText(/1 night selected/)).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Edit dates" })).toBeNull();
+    });
   });
 });

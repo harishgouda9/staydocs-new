@@ -12,6 +12,8 @@ import { useSetDayOverride } from "@/lib/hooks/useDayOverrides";
 import {
   buildMonths,
   datesInRange,
+  hasBookedOrBlocked,
+  isContiguous,
   isSelectable,
   nightsByDate,
   resolveCellState,
@@ -56,24 +58,53 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const months = useMemo(() => buildMonths(`${today.slice(0, 7)}-01`, MONTHS_SHOWN), [today]);
 
-  // ── Selection (tap or multi-drag) ──────────────────────────────────────────
+  // ── Selection: a Set of dates — tap toggles one in/out, drag adds a
+  //    contiguous run, and the two combine (drag a range, then tap to add or
+  //    remove scattered dates). 03-APP-FLOW C2 / 04-UIUX-BRIEF §6B.
   const [selection, setSelection] = useState<Set<string>>(new Set());
+  const selectionRef = useRef(selection);
+  useEffect(() => {
+    selectionRef.current = selection;
+  }, [selection]);
+
+  const baseRef = useRef<Set<string>>(new Set()); // selection snapshot at gesture start
   const anchorRef = useRef<string | null>(null);
   const draggingRef = useRef(false);
-  const dragCrossedRef = useRef(false);
+  const crossedRef = useRef(false);
 
   const canSelect = useCallback(
     (date: string) => isSelectable(date, today, nights.get(date) ?? null),
     [today, nights],
   );
 
+  /** Toggle one date in/out of the set (keyboard + the resolved tap). */
+  const toggleDate = useCallback(
+    (date: string) => {
+      if (!canSelect(date)) return;
+      setSelection((prev) => {
+        const next = new Set(prev);
+        if (next.has(date)) next.delete(date);
+        else next.add(date);
+        return next;
+      });
+    },
+    [canSelect],
+  );
+
   const beginAt = useCallback(
     (date: string) => {
       if (!canSelect(date)) return;
+      baseRef.current = new Set(selectionRef.current); // snapshot before this gesture
       anchorRef.current = date;
       draggingRef.current = true;
-      dragCrossedRef.current = false;
-      setSelection(new Set([date]));
+      crossedRef.current = false;
+      // Preview the anchor added; a tap landing on an already-selected date
+      // resolves to a remove on pointer-up (endGesture).
+      setSelection(() => {
+        const next = new Set(baseRef.current);
+        next.add(date);
+        return next;
+      });
     },
     [canSelect],
   );
@@ -81,36 +112,50 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
   const extendTo = useCallback(
     (date: string) => {
       if (!draggingRef.current || !anchorRef.current) return;
-
-      // Drag threshold rule: must cross at least one other cell to count as a
-      // drag. Until then, pointer moves should not turn the tap into a range.
-      if (!dragCrossedRef.current) {
-        if (date !== anchorRef.current) {
-          dragCrossedRef.current = true;
-        } else {
-          return;
-        }
+      // Threshold: cross at least one other cell to count as a drag, else it
+      // stays a tap (resolved in endGesture).
+      if (!crossedRef.current) {
+        if (date !== anchorRef.current) crossedRef.current = true;
+        else return;
       }
-
-      const range = datesInRange(anchorRef.current, date).filter(canSelect);
-      setSelection(new Set(range));
+      const run = datesInRange(anchorRef.current, date).filter(canSelect);
+      setSelection(() => {
+        const next = new Set(baseRef.current);
+        for (const d of run) next.add(d);
+        return next;
+      });
     },
     [canSelect],
   );
 
+  // A released gesture that never crossed a cell is a TAP → toggle the anchor
+  // against the pre-gesture set (so tapping a selected date removes it).
+  const endGesture = useCallback(() => {
+    if (draggingRef.current && !crossedRef.current && anchorRef.current) {
+      const anchor = anchorRef.current;
+      setSelection(() => {
+        const next = new Set(baseRef.current);
+        if (next.has(anchor)) next.delete(anchor);
+        else next.add(anchor);
+        return next;
+      });
+    }
+    draggingRef.current = false;
+    crossedRef.current = false;
+    anchorRef.current = null;
+  }, []);
+
   const clearSelection = useCallback(() => {
     draggingRef.current = false;
-    dragCrossedRef.current = false;
+    crossedRef.current = false;
     anchorRef.current = null;
+    baseRef.current = new Set();
     setSelection(new Set());
   }, []);
 
-  // End any drag on pointer release anywhere; clear selection on Escape.
+  // End any gesture on pointer release anywhere; clear on Escape.
   useEffect(() => {
-    const onUp = () => {
-      draggingRef.current = false;
-      dragCrossedRef.current = false;
-    };
+    const onUp = () => endGesture();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") clearSelection();
     };
@@ -120,7 +165,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey);
     };
-  }, [clearSelection]);
+  }, [endGesture, clearSelection]);
 
   // Touch fallback: pointerenter doesn't fire mid-drag on touch, so read the
   // cell under the finger from the move coordinates.
@@ -141,8 +186,10 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const allBlocked = panelOpen && selectedDates.every((d) => blockedSet.has(d));
 
-  const hasUnavailable = panelOpen && selectedDates.some((d) => nights.get(d) != null || blockedSet.has(d));
-  const hasBlocked = panelOpen && selectedDates.some((d) => blockedSet.has(d));
+  // "Book these dates" needs ONE continuous stretch of FREE nights — a booking
+  // can't span a gap or an occupied night. Block / note / price work on any set.
+  const contiguous = isContiguous(selectedDates);
+  const canBook = panelOpen && contiguous && !hasBookedOrBlocked(selectedDates, nights, blockedSet);
 
   const currentPrice = useMemo(() => sharedPrice(selectedDates, priceMap), [selectedDates, priceMap]);
 
@@ -235,8 +282,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        beginAt(date);
-                        draggingRef.current = false;
+                        toggleDate(date);
                       }
                     }}
                   />
@@ -262,8 +308,8 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
         <ActionPanel
           dates={selectedDates}
           allBlocked={allBlocked}
-          hasUnavailable={hasUnavailable}
-          hasBlocked={hasBlocked}
+          canBook={canBook}
+          contiguous={contiguous}
           currentPrice={currentPrice}
           defaultPrice={room.default_price}
           pending={setOverride.isPending}

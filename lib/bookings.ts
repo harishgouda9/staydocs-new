@@ -37,7 +37,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const bookingInputSchema = z
   .object({
     clientId: z.string().uuid().optional(),
-    roomId: z.string().uuid("Pick a room."),
+    // A non-empty id, not strictly a UUID: the room dropdown supplies real room
+    // UUIDs when signed in but the demo store's ids ("demo-room-…") in demo mode.
+    // Room ownership/existence is the server's authority (FK + RLS), so a stricter
+    // format check would only reject a value the form itself offered.
+    roomId: z.string().min(1, "Pick a room."),
     guestName: z.string().trim().min(1, "Enter the guest's name."),
     checkIn: z.string().regex(DATE_RE, "Pick a check-in date."),
     checkOut: z.string().regex(DATE_RE, "Pick a check-out date."),

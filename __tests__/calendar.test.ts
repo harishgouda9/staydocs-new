@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   buildMonths,
   datesInRange,
+  hasBookedOrBlocked,
+  isContiguous,
   isSelectable,
   mondayIndex,
   nightsByDate,
@@ -94,6 +96,39 @@ describe("datesInRange — the multi-drag selection", () => {
       "2026-07-01",
       "2026-07-02",
     ]);
+  });
+});
+
+// ── set-based selection helpers (drive the ActionPanel "Book" rule) ───────────
+describe("isContiguous", () => {
+  it("is true for one unbroken ascending run", () => {
+    expect(isContiguous(["2026-08-06", "2026-08-07", "2026-08-08"])).toBe(true);
+  });
+  it("is true for a single date or an empty set", () => {
+    expect(isContiguous(["2026-08-06"])).toBe(true);
+    expect(isContiguous([])).toBe(true);
+  });
+  it("is false when there is a gap (scattered dates)", () => {
+    expect(isContiguous(["2026-08-06", "2026-08-09", "2026-08-12"])).toBe(false);
+    expect(isContiguous(["2026-08-06", "2026-08-07", "2026-08-09"])).toBe(false);
+  });
+  it("spans a month boundary", () => {
+    expect(isContiguous(["2026-06-29", "2026-06-30", "2026-07-01"])).toBe(true);
+  });
+});
+
+describe("hasBookedOrBlocked", () => {
+  const nights = new Map<string, BookingLike>([["2026-06-20", booking("2026-06-19", "2026-06-22")]]);
+  const blocked = new Set(["2026-06-25"]);
+
+  it("is true when a date is booked", () => {
+    expect(hasBookedOrBlocked(["2026-06-19", "2026-06-20"], nights, blocked)).toBe(true);
+  });
+  it("is true when a date is owner-blocked", () => {
+    expect(hasBookedOrBlocked(["2026-06-24", "2026-06-25"], nights, blocked)).toBe(true);
+  });
+  it("is false when every date is free", () => {
+    expect(hasBookedOrBlocked(["2026-06-23", "2026-06-24"], nights, blocked)).toBe(false);
   });
 });
 
