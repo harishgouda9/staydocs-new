@@ -9,9 +9,11 @@ import type { ActiveBooking, DayOverride, RoomRow } from "@/lib/bookings";
 import { addDays, formatDateIN, todayIST } from "@/lib/utils";
 
 /**
- * Calendars (C1) — every room as a card with a 7-day availability strip, a
- * booked/available count chip, and the next check-in. Tap a card → that room's
- * month calendar (C2). Real data when signed in, the demo store in demo mode.
+ * Calendars — "By room" (vertical) view: every room as a card with a 7-day
+ * availability strip, a booked/available count chip, and the next check-in. Tap a
+ * card → that room's month calendar (C2). The page header + view toggle live in
+ * CalendarScreen, which embeds this for the vertical view. Real data when signed
+ * in, the demo store in demo mode.
  */
 const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -20,12 +22,7 @@ export function CalendarList() {
   const today = todayIST();
 
   return (
-    <main className="flex flex-col gap-5 px-6 py-7">
-      <header>
-        <h1 className="text-[22px] font-semibold text-ink">Calendar</h1>
-        <p className="mt-0.5 text-[13px] text-ink-2">Tap a room to block dates or set prices.</p>
-      </header>
-
+    <div className="flex flex-col gap-5">
       {isLoading && <ListSkeleton />}
 
       {isError && (
@@ -59,7 +56,7 @@ export function CalendarList() {
             overrides={data.overrides}
           />
         ))}
-    </main>
+    </div>
   );
 }
 

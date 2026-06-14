@@ -1,7 +1,7 @@
-import { CalendarList } from "@/components/calendar/CalendarList";
+import { CalendarScreen } from "@/components/calendar/CalendarScreen";
 
-// Calendars (C1) — rooms with 7-day strips. Data + demo handling live in the
-// client CalendarList. See 03-APP-FLOW C1.
+// Calendar tab — a view toggle between the per-room layout (C1/C2) and the
+// all-rooms horizontal timeline (C3). Persisted client state lives in CalendarScreen.
 export default function CalendarPage() {
-  return <CalendarList />;
+  return <CalendarScreen />;
 }
