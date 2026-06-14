@@ -52,3 +52,6 @@ ruvector.db
 
 # stray Obsidian vault (personal notes, not project code)
 /Staydocs app/
+
+# stray create-next-app scaffold (accidental, not part of StayDocs)
+/my-app/
