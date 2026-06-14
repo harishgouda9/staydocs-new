@@ -220,6 +220,16 @@ export function demoLoadAll(): { rooms: RoomRow[]; bookings: ActiveBooking[] } {
   return { rooms: store.rooms, bookings: store.bookings };
 }
 
+/**
+ * The whole store (all statuses, all dates, all overrides) — the source for the
+ * Statistics page (14B), which summarises past stays and owner-blocked nights too.
+ * computeStats filters cancelled/out-of-range itself, so this hands over everything.
+ */
+export function demoLoadStats(): { rooms: RoomRow[]; bookings: ActiveBooking[]; overrides: DayOverride[] } {
+  const store = readStore();
+  return { rooms: store.rooms, bookings: store.bookings, overrides: store.overrides };
+}
+
 /** A single booking by id (B2 detail), or null if it's gone. */
 export function demoFindBooking(id: string): ActiveBooking | null {
   return readStore().bookings.find((b) => b.id === id) ?? null;
