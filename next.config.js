@@ -82,9 +82,34 @@ const withPWA = require("next-pwa")({
   disable: process.env.NODE_ENV === "development",
 });
 
+// Security response headers, applied to every route. Deliberately conservative so
+// they never break the Razorpay checkout, Supabase, PostHog, or Sentry origins:
+//   - HSTS                 force HTTPS for two years (incl. subdomains).
+//   - nosniff              stop MIME-type sniffing.
+//   - frame-ancestors+XFO  block click-jacking (no one may frame the app).
+//   - Referrer-Policy      send only the origin cross-site (no path/PII in referrer).
+//   - Permissions-Policy   switch off powerful APIs the app never uses.
+// A full script/connect CSP is intentionally NOT set here — it needs testing
+// against the payment + analytics origins first (tracked as a follow-up).
+const securityHeaders = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-DNS-Prefetch-Control", value: "on" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+  },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
   experimental: {
     // Enable instrumentation.ts so Sentry initialises at server/edge startup.
     instrumentationHook: true,
