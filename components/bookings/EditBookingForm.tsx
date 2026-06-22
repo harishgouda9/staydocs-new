@@ -6,11 +6,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { ConflictBanner } from "@/components/forms/ConflictBanner";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useUpdateBooking } from "@/lib/hooks/useBookingMutations";
-import { findConflicts, getAvailableRooms, isRangeBlocked } from "@/lib/availability";
+import { findConflicts, getAvailableRooms, isRangeBlocked, isValidRange } from "@/lib/availability";
 import {
   blockedDatesByRoom,
   bookingInputSchema,
@@ -71,12 +72,15 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
       totalAmount: booking.total_amount ?? undefined,
       paidAmount: booking.paid_amount ?? undefined,
       source: booking.source,
+      notes: booking.notes ?? "",
     },
   });
 
-  const roomId = watch("roomId");
-  const checkIn = watch("checkIn");
-  const checkOut = watch("checkOut");
+  // Coerce to "" — a native date input can momentarily report undefined; an
+  // undefined date must never reach the availability math (it would crash).
+  const roomId = watch("roomId") ?? "";
+  const checkIn = watch("checkIn") ?? "";
+  const checkOut = watch("checkOut") ?? "";
 
   // Exclude the booking being edited from conflict checks (can't conflict with itself).
   const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut, booking.id, blockedByRoom);
@@ -85,7 +89,7 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
   const liveConflicts = findConflicts(bookings, roomId, checkIn, checkOut, booking.id);
   const roomBlocked = isRangeBlocked(blockedByRoom.get(roomId) ?? [], checkIn, checkOut);
   const hasConflict = liveConflicts.length > 0 || roomBlocked;
-  const nights = nightsBetween(checkIn, checkOut);
+  const nights = isValidRange(checkIn, checkOut) ? nightsBetween(checkIn, checkOut) : 0;
 
   // Keep the currently-assigned room visible even if temporarily unavailable.
   if (roomId && !availableRooms.some((r) => r.id === roomId)) {
@@ -197,6 +201,14 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
           />
           <Select label="Source" options={ALL_SOURCE_OPTIONS} {...register("source")} />
         </div>
+        <Textarea
+          label="Note"
+          placeholder="Anything to remember — early check-in, extra bed, allergies"
+          rows={3}
+          maxLength={500}
+          error={errors.notes?.message}
+          {...register("notes")}
+        />
       </div>
 
       {conflict && (

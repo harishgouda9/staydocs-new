@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { ConflictBanner } from "@/components/forms/ConflictBanner";
 import { UpgradeModal } from "@/components/billing/UpgradeModal";
@@ -13,7 +14,7 @@ import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useCreateBooking } from "@/lib/hooks/useBookingMutations";
 import { useOnlineStatus } from "@/lib/offline/online";
 import { cryptoId } from "@/lib/hooks/optimistic";
-import { findConflicts, getAvailableRooms, isRangeBlocked } from "@/lib/availability";
+import { findConflicts, getAvailableRooms, isRangeBlocked, isValidRange } from "@/lib/availability";
 import {
   blockedDatesByRoom,
   bookingInputSchema,
@@ -118,12 +119,15 @@ export function QuickAddForm({
       totalAmount: prefill?.totalAmount,
       paidAmount: prefill?.paidAmount,
       source: prefill?.source ?? "walk_in",
+      notes: prefill?.notes ?? "",
     },
   });
 
-  const roomId = watch("roomId");
-  const checkIn = watch("checkIn");
-  const checkOut = watch("checkOut");
+  // Coerce to "" — a native date input can momentarily report undefined while the
+  // picker is open; an undefined date must never reach the availability math.
+  const roomId = watch("roomId") ?? "";
+  const checkIn = watch("checkIn") ?? "";
+  const checkOut = watch("checkOut") ?? "";
 
   // Best-effort: preselect the room whose name matches the OCR room hint.
   useEffect(() => {
@@ -144,7 +148,7 @@ export function QuickAddForm({
   const liveConflicts = findConflicts(bookings, roomId, checkIn, checkOut);
   const roomBlocked = isRangeBlocked(blockedByRoom.get(roomId) ?? [], checkIn, checkOut);
   const hasConflict = liveConflicts.length > 0 || roomBlocked;
-  const nights = nightsBetween(checkIn, checkOut);
+  const nights = isValidRange(checkIn, checkOut) ? nightsBetween(checkIn, checkOut) : 0;
 
   // Keep a now-unavailable selection visible (marked) instead of silently vanishing.
   if (roomId && !availableRooms.some((r) => r.id === roomId)) {
@@ -203,16 +207,21 @@ export function QuickAddForm({
           {...register("totalAmount", { setValueAs: toNumber })}
         />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Input
-          label="Amount paid"
-          inputMode="numeric"
-          placeholder="₹0"
-          error={errors.paidAmount?.message}
-          {...register("paidAmount", { setValueAs: toNumber })}
-        />
-        <Select label="Source" flag={flagged("source")} options={sourceOptions} {...register("source")} />
-      </div>
+      <Input
+        label="Amount paid"
+        inputMode="numeric"
+        placeholder="₹0"
+        error={errors.paidAmount?.message}
+        {...register("paidAmount", { setValueAs: toNumber })}
+      />
+      <Textarea
+        label="Note"
+        placeholder="Anything to remember — early check-in, extra bed, allergies"
+        rows={3}
+        maxLength={500}
+        error={errors.notes?.message}
+        {...register("notes")}
+      />
     </div>
   );
 
@@ -265,12 +274,16 @@ export function QuickAddForm({
         blockerName={liveConflicts[0]?.guest_name}
       />
 
+      {/* Booking source — visible so the owner can mark where it came from
+          (walk-in, phone, direct, or an OTA like Airbnb / MakeMyTrip). */}
+      <Select label="Booking source" flag={flagged("source")} options={sourceOptions} {...register("source")} />
+
       {expandDetails ? (
         <div className="rounded-card border border-hairline bg-surface-muted/40 px-4 py-3">{extraFields}</div>
       ) : (
         <details className="rounded-card border border-hairline bg-surface-muted/40 px-4 py-3">
           <summary className="cursor-pointer select-none text-[14px] font-medium text-ink-2">
-            Add phone, guests or amount
+            Add phone, guests, amount or a note
           </summary>
           <div className="mt-3">{extraFields}</div>
         </details>

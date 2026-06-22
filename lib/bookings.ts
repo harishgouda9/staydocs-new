@@ -50,6 +50,7 @@ export const bookingInputSchema = z
     totalAmount: z.number().nonnegative().optional(),
     paidAmount: z.number().nonnegative().optional(),
     source: z.enum(BOOKING_SOURCES),
+    notes: z.string().trim().max(500, "Keep the note under 500 characters.").optional(),
   })
   .refine((v) => v.checkOut > v.checkIn, {
     message: "Check-out has to be after check-in.",
@@ -88,6 +89,8 @@ export interface ActiveBooking {
   paid_amount: number | null;
   source: BookingSource;
   status: BookingStatus;
+  /** Free-text owner note about the guest/stay (bookings.notes). */
+  notes?: string | null;
   /** Optimistic row not yet confirmed by the server (online save in flight). */
   _pending?: boolean;
   /** Saved offline and queued — syncs on reconnect (F8, 02-TRD §6B). */

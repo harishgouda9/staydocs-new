@@ -155,7 +155,7 @@ function StatsStrip({ stats }: { stats: TodayStats }) {
         </span>
       </div>
       <div className="grid grid-cols-3 gap-3">
-        <StatCol value={`${stats.occupancyPct}%`} label="Occupancy" />
+        <StatCol value={`${stats.occupied}/${stats.roomCount}`} label="Rooms taken" />
         <StatCol value={formatINR(stats.revenue, true)} label="Revenue today" />
         <StatCol value={formatINR(stats.pending, true)} label="Pending today" />
       </div>

@@ -64,11 +64,13 @@ export function seedStore(today: string = todayIST()): DemoStore {
 
   const bookings: ActiveBooking[] = [
     // In-house over today — booking Sea View for today→tomorrow will conflict.
-    booking(seaView, "Anita Desai", addDays(today, -1), addDays(today, 2), "direct", 5000, 5000),
+    booking(seaView, "Anita Desai", addDays(today, -1), addDays(today, 2), "direct", 5000, 5000, "confirmed",
+      "Anniversary stay. Arrange fresh flowers and a cake in the room before check-in."),
     // Checks out today.
     booking(garden, "Meera Nair", addDays(today, -4), today, "airbnb", 7200, 7200),
     // Checks in today (adjacent to Meera — no overlap, half-open).
-    booking(garden, "Ravi Kumar", today, addDays(today, 3), "walk_in", 5400, 2000),
+    booking(garden, "Ravi Kumar", today, addDays(today, 3), "walk_in", 5400, 2000, "confirmed",
+      "Arriving late by the night train, around 11 pm. Keep the gate key ready."),
     // A past, checked-out stay — only the B1 list / "Past" filter shows it.
     booking(seaView, "Karan Mehta", addDays(today, -8), addDays(today, -5), "booking", 6000, 6000),
     // A cancelled booking — shown only under the "Cancelled" filter.
@@ -92,6 +94,7 @@ function booking(
   total: number,
   paid: number,
   status: BookingStatus = "confirmed",
+  notes: string | null = null,
 ): ActiveBooking {
   return {
     id: cryptoId(),
@@ -107,6 +110,7 @@ function booking(
     paid_amount: paid,
     source,
     status,
+    notes,
   };
 }
 
@@ -285,6 +289,7 @@ export function evaluateDemoCreate(store: DemoStore, input: BookingInput): Booki
     total_amount: input.totalAmount ?? null,
     paid_amount: input.paidAmount ?? null,
     source: input.source,
+    notes: input.notes?.trim() || null,
     status: "confirmed",
   };
   return { ok: true, booking: created };
@@ -344,6 +349,7 @@ export function evaluateDemoUpdate(store: DemoStore, input: DemoUpdateInput): Bo
   target.total_amount = input.totalAmount ?? null;
   target.paid_amount = input.paidAmount ?? null;
   target.source = input.source;
+  target.notes = input.notes?.trim() || null;
   return { ok: true, booking: target };
 }
 

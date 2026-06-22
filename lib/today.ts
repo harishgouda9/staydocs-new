@@ -12,6 +12,10 @@ import type { ActiveBooking, RoomRow } from "./bookings";
 export interface TodayStats {
   /** Rooms occupied tonight ÷ total rooms, 0–100 (rounded). 0 when no rooms. */
   occupancyPct: number;
+  /** Rooms occupied tonight (numerator of the "1/2" front-desk count). */
+  occupied: number;
+  /** Total rooms (denominator of the "1/2" count). */
+  roomCount: number;
   /** Total amount of today's check-ins — the money arriving at the desk today. */
   revenue: number;
   /** Outstanding balance across today's check-ins — what's still to collect. */
@@ -45,7 +49,7 @@ export function todayStats(
     return balance > 0 ? sum + balance : sum;
   }, 0);
 
-  return { occupancyPct, revenue, pending };
+  return { occupancyPct, occupied: occupied.size, roomCount: rooms.length, revenue, pending };
 }
 
 /**

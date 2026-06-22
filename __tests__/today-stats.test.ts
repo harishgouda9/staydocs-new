@@ -46,6 +46,14 @@ describe("todayStats", () => {
     expect(todayStats(rooms, bookings, TODAY).occupancyPct).toBe(50);
   });
 
+  it("exposes occupied/total as counts for the front-desk strip (e.g. 1/2)", () => {
+    const rooms = [room("r1"), room("r2")];
+    const bookings = [bk({ room_id: "r1", check_in: TODAY, check_out: "2026-06-16" })];
+    const stats = todayStats(rooms, bookings, TODAY);
+    expect(stats.occupied).toBe(1);
+    expect(stats.roomCount).toBe(2);
+  });
+
   it("revenue and pending sum only today's arrivals; nulls and overpayment never go negative", () => {
     const rooms = [room("r1")];
     const bookings = [

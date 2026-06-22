@@ -132,6 +132,7 @@ export function useUpdateBooking() {
           total_amount: input.totalAmount ?? null,
           paid_amount: input.paidAmount ?? null,
           source: input.source,
+          notes: input.notes?.trim() || null,
           _pending: !offline,
           _pendingSync: offline || undefined,
         };

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TodayView } from "@/components/today/TodayView";
@@ -93,6 +93,38 @@ describe("TodayView — check-in/out toggle", () => {
     expect(await screen.findByText("No check-ins today")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /check-outs/i }));
     expect(screen.getByText("No check-outs today")).toBeInTheDocument();
+  });
+});
+
+describe("TodayView — booking card source + actions", () => {
+  it("names the booking source in words on the card", async () => {
+    renderToday();
+    // Ravi Kumar is today's check-in; his source is walk_in → "Walk-in".
+    await screen.findByRole("link", { name: /ravi kumar/i });
+    expect(screen.getByText("Walk-in")).toBeInTheDocument();
+  });
+
+  it("opens a 3-dot menu offering edit and cancel", async () => {
+    const user = userEvent.setup();
+    renderToday();
+    await screen.findByRole("link", { name: /ravi kumar/i });
+
+    await user.click(screen.getByRole("button", { name: /booking options/i }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /edit booking/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /cancel booking/i })).toBeInTheDocument();
+  });
+
+  it("cancels a booking from the menu (after confirm) and drops it from the list", async () => {
+    const user = userEvent.setup();
+    renderToday();
+    await screen.findByRole("link", { name: /ravi kumar/i });
+
+    await user.click(screen.getByRole("button", { name: /booking options/i }));
+    await user.click(screen.getByRole("menuitem", { name: /cancel booking/i }));
+    await user.click(screen.getByRole("button", { name: /yes, cancel/i }));
+
+    await waitFor(() => expect(screen.queryByRole("link", { name: /ravi kumar/i })).toBeNull());
   });
 });
 

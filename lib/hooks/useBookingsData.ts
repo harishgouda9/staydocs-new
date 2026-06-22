@@ -27,6 +27,7 @@ interface RawBookingRow {
   paid_amount: number | null;
   source: BookingSource;
   status: BookingStatus;
+  notes: string | null;
 }
 
 async function fetchBookingsData(): Promise<BookingsData> {
@@ -40,7 +41,7 @@ async function fetchBookingsData(): Promise<BookingsData> {
     supabase
       .from("bookings")
       .select(
-        "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status",
+        "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status,notes",
       )
       .neq("status", "cancelled")
       .gte("check_out", today)

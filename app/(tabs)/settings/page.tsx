@@ -1,57 +1,128 @@
 import Link from "next/link";
-import { CalendarSync, ChevronRight, Crown, MessageCircle } from "lucide-react";
+import {
+  CalendarSync,
+  ChevronRight,
+  Crown,
+  FileText,
+  LifeBuoy,
+  MessageCircle,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
+import { SettingsAccountCard } from "@/components/settings/SettingsAccountCard";
+import { SettingsSignOut } from "@/components/settings/SettingsSignOut";
+import { APP_VERSION, SUPPORT_EMAIL } from "@/lib/version";
 
-// Settings (S1) — placeholder shell. Real account/support sections land later;
-// the calendar-sync row (CH, Flow F) and WhatsApp summary row (WA, Flow D) are live.
+// Settings (S1). Top: the account card (→ Profile / sign-out). Then the live
+// integrations (Pro, calendar sync, WhatsApp), a support & legal group, the app
+// version, and sign-out at the foot.
 export default function SettingsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-[440px] flex-col gap-4 px-6 py-8">
+    <main className="mx-auto flex w-full max-w-[440px] flex-col gap-5 px-6 py-8 pb-nav">
       <h1 className="text-[22px] font-semibold text-ink">Settings</h1>
-      <p className="text-[14px] text-ink-2">Account, integrations, and support will live here.</p>
 
-      <nav className="mt-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface">
-        <Link
+      <SettingsAccountCard />
+
+      <Group label="Your plan & tools">
+        <Row
           href="/paywall"
-          className="flex items-center gap-3 px-4 py-4 hover:bg-surface-muted"
-        >
-          <span className="flex h-9 w-9 items-center justify-center rounded-pill bg-amber-tint text-amber">
-            <Crown size={18} strokeWidth={1.75} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-medium text-ink">StayDocs Pro</span>
-            <span className="block text-[13px] text-ink-2">Unlimited rooms, bookings, and more</span>
-          </span>
-          <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-ink-3" />
-        </Link>
-
-        <Link
+          icon={Crown}
+          tone="amber"
+          title="StayDocs Pro"
+          hint="Unlimited rooms, bookings, and more"
+        />
+        <Row
           href="/settings/channels"
-          className="flex items-center gap-3 px-4 py-4 hover:bg-surface-muted"
-        >
-          <span className="flex h-9 w-9 items-center justify-center rounded-pill bg-sage-bg text-sage">
-            <CalendarSync size={18} strokeWidth={1.75} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-medium text-ink">Keep my online calendars in sync</span>
-            <span className="block text-[13px] text-ink-2">Airbnb, Booking.com, Agoda, MakeMyTrip</span>
-          </span>
-          <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-ink-3" />
-        </Link>
-
-        <Link
+          icon={CalendarSync}
+          tone="sage"
+          title="Keep my online calendars in sync"
+          hint="Airbnb, Booking.com, Agoda, MakeMyTrip"
+        />
+        <Row
           href="/settings/whatsapp"
-          className="flex items-center gap-3 px-4 py-4 hover:bg-surface-muted"
-        >
-          <span className="flex h-9 w-9 items-center justify-center rounded-pill bg-sage-bg text-sage">
-            <MessageCircle size={18} strokeWidth={1.75} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-medium text-ink">WhatsApp daily summary</span>
-            <span className="block text-[13px] text-ink-2">A morning message to your team</span>
-          </span>
-          <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-ink-3" />
-        </Link>
-      </nav>
+          icon={MessageCircle}
+          tone="sage"
+          title="WhatsApp daily summary"
+          hint="A morning message to your team"
+        />
+      </Group>
+
+      <Group label="Support & legal">
+        <Row
+          href={`mailto:${SUPPORT_EMAIL}`}
+          icon={LifeBuoy}
+          tone="muted"
+          title="Help & support"
+          hint="Get in touch with us"
+          external
+        />
+        <Row href="/settings/terms" icon={FileText} tone="muted" title="Terms of service" />
+        <Row href="/settings/privacy" icon={ShieldCheck} tone="muted" title="Privacy policy" />
+      </Group>
+
+      <p className="px-1 text-center text-[12px] text-ink-3">StayDocs · version {APP_VERSION}</p>
+
+      <SettingsSignOut />
     </main>
+  );
+}
+
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="px-1 text-[12px] font-medium uppercase tracking-widest text-ink-3">{label}</h2>
+      <nav className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface">
+        {children}
+      </nav>
+    </section>
+  );
+}
+
+const TONE: Record<"amber" | "sage" | "muted", string> = {
+  amber: "bg-amber-tint text-amber",
+  sage: "bg-sage-bg text-sage",
+  muted: "bg-surface-muted text-ink-2",
+};
+
+function Row({
+  href,
+  icon: Icon,
+  tone,
+  title,
+  hint,
+  external,
+}: {
+  href: string;
+  icon: LucideIcon;
+  tone: "amber" | "sage" | "muted";
+  title: string;
+  hint?: string;
+  external?: boolean;
+}) {
+  const body = (
+    <>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-pill ${TONE[tone]}`}>
+        <Icon size={18} strokeWidth={1.75} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-ink">{title}</span>
+        {hint && <span className="block text-[13px] text-ink-2">{hint}</span>}
+      </span>
+      <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-ink-3" />
+    </>
+  );
+  const className = "flex items-center gap-3 px-4 py-4 hover:bg-surface-muted";
+
+  if (external) {
+    return (
+      <a href={href} className={className}>
+        {body}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} className={className}>
+      {body}
+    </Link>
   );
 }

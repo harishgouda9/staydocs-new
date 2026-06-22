@@ -74,7 +74,7 @@ export function AddBookingSheet({ open, onClose }: AddBookingSheetProps) {
           <Tile icon={<CalendarSync size={22} strokeWidth={1.75} />} label="Connect channel" hint="Coming soon" disabled />
         </div>
       ) : (
-        <QuickAddForm onSaved={close} />
+        <QuickAddForm onSaved={close} allSources />
       )}
     </Sheet>
   );

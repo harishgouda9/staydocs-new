@@ -29,10 +29,11 @@ interface RawBookingRow {
   paid_amount: number | null;
   source: BookingSource;
   status: BookingStatus;
+  notes: string | null;
 }
 
 const ALL_COLUMNS =
-  "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status";
+  "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status,notes";
 
 export interface AllBookingsData {
   rooms: RoomRow[];

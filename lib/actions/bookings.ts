@@ -30,7 +30,7 @@ import { bookingCapReached, currentUserIsPro } from "@/lib/pro";
 import { todayIST } from "@/lib/utils";
 
 const BOOKING_COLUMNS =
-  "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status";
+  "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status,notes";
 
 interface BookingRow {
   id: string;
@@ -45,6 +45,7 @@ interface BookingRow {
   paid_amount: number | null;
   source: BookingSource;
   status: BookingStatus;
+  notes: string | null;
 }
 
 function authFailure(): BookingActionResult {
@@ -119,6 +120,7 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
       total_amount: data.totalAmount ?? null,
       paid_amount: data.paidAmount ?? null,
       source: data.source,
+      notes: data.notes || null,
       status: "confirmed",
     })
     .select(BOOKING_COLUMNS)
@@ -185,6 +187,7 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
       total_amount: data.totalAmount ?? null,
       paid_amount: data.paidAmount ?? null,
       source: data.source,
+      notes: data.notes || null,
     })
     .eq("id", input.id)
     .select(BOOKING_COLUMNS)

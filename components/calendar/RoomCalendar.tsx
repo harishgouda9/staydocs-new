@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CalendarCheck } from "lucide-react";
 import { CalendarCell } from "@/components/calendar/CalendarCell";
 import { ActionPanel } from "@/components/calendar/ActionPanel";
+import { GuestDayCard } from "@/components/calendar/GuestDayCard";
 import { useHideFab } from "@/components/shell/FabVisibility";
 import { BookingQuickAddSheet } from "@/components/sheets/BookingQuickAddSheet";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
@@ -40,6 +41,9 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const [bookingSheetOpen, setBookingSheetOpen] = useState(false);
   const [bookingPrefill, setBookingPrefill] = useState<{ roomId: string; checkIn: string; checkOut: string } | null>(null);
+
+  // The booked date the owner tapped — opens the guest card (read-only peek).
+  const [guestPeek, setGuestPeek] = useState<{ booking: ActiveBooking; date: string } | null>(null);
 
   const room = data?.rooms.find((r) => r.id === roomId);
 
@@ -145,6 +149,18 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
     anchorRef.current = null;
   }, []);
 
+  // A browser-cancelled pointer (the grid committed to a vertical scroll, so the
+  // OS fires pointercancel instead of pointerup) aborts the gesture: revert any
+  // in-progress preview to the pre-gesture selection and reset the refs. Without
+  // this, draggingRef stays stuck true and every later scroll calls extendTo and
+  // scrambles the selection — so on touch, tapping a second date never sticks.
+  const cancelGesture = useCallback(() => {
+    if (draggingRef.current) setSelection(new Set(baseRef.current));
+    draggingRef.current = false;
+    crossedRef.current = false;
+    anchorRef.current = null;
+  }, []);
+
   const clearSelection = useCallback(() => {
     draggingRef.current = false;
     crossedRef.current = false;
@@ -153,19 +169,23 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
     setSelection(new Set());
   }, []);
 
-  // End any gesture on pointer release anywhere; clear on Escape.
+  // End any gesture on pointer release anywhere; abort on pointercancel (scroll);
+  // clear on Escape.
   useEffect(() => {
     const onUp = () => endGesture();
+    const onCancel = () => cancelGesture();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") clearSelection();
     };
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
     };
-  }, [endGesture, clearSelection]);
+  }, [endGesture, cancelGesture, clearSelection]);
 
   // Touch fallback: pointerenter doesn't fire mid-drag on touch, so read the
   // cell under the finger from the move coordinates.
@@ -182,7 +202,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const selectedDates = useMemo(() => Array.from(selection).sort(), [selection]);
   const panelOpen = selectedDates.length > 0;
-  useHideFab(panelOpen);
+  useHideFab(panelOpen || guestPeek != null);
 
   const allBlocked = panelOpen && selectedDates.every((d) => blockedSet.has(d));
 
@@ -261,6 +281,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
                   multi: selection.size > 1,
                 });
                 const price = priceMap.get(date) ?? room.default_price;
+                // A booked night opens the guest card; a free night feeds selection.
                 return (
                   <CalendarCell
                     key={date}
@@ -273,18 +294,31 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
                     guestInitial={booking ? booking.guest_name.charAt(0).toUpperCase() : undefined}
                     price={state === "available" ? formatINR(price, true) : undefined}
                     hasNote={noteMap.get(date) != null}
-                    ariaLabel={`${formatDateIN(date)} ${state}`}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      beginAt(date);
-                    }}
-                    onPointerEnter={() => extendTo(date)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggleDate(date);
-                      }
-                    }}
+                    ariaLabel={
+                      booking
+                        ? `${formatDateIN(date)} — ${booking.guest_name}`
+                        : `${formatDateIN(date)} ${state}`
+                    }
+                    onActivate={booking ? () => setGuestPeek({ booking, date }) : undefined}
+                    onPointerDown={
+                      booking
+                        ? undefined
+                        : (e) => {
+                            e.preventDefault();
+                            beginAt(date);
+                          }
+                    }
+                    onPointerEnter={booking ? undefined : () => extendTo(date)}
+                    onKeyDown={
+                      booking
+                        ? undefined
+                        : (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              toggleDate(date);
+                            }
+                          }
+                    }
                   />
                 );
               })}
@@ -329,6 +363,10 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
           checkIn={bookingPrefill.checkIn}
           checkOut={bookingPrefill.checkOut}
         />
+      )}
+
+      {guestPeek && (
+        <GuestDayCard booking={guestPeek.booking} date={guestPeek.date} onClose={() => setGuestPeek(null)} />
       )}
     </main>
   );

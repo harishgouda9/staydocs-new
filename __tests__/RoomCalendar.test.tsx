@@ -161,6 +161,36 @@ describe("RoomCalendar — scattered selection (non-adjacent)", () => {
   });
 });
 
+describe("RoomCalendar — a scroll-cancelled tap doesn't scramble the selection", () => {
+  it("aborts a pointercancel gesture and still accumulates later taps", async () => {
+    const { container } = renderCalendar();
+    const d1 = addDays(today, 20);
+    const d2 = addDays(today, 23);
+    const far = addDays(today, 28);
+    const d3 = addDays(today, 26);
+
+    tap(await cellOf(container, d1));
+    expect(await screen.findByText("1 night")).toBeInTheDocument();
+
+    // Begin a gesture on d2, then the browser commits to a vertical scroll and
+    // fires pointercancel instead of pointerup (the real-device path the other
+    // tests never exercise).
+    fireEvent.pointerDown(await cellOf(container, d2));
+    fireEvent.pointerCancel(window);
+
+    // With the old bug draggingRef stayed stuck true, so this stray enter would
+    // extend a range; with the fix it is a no-op.
+    fireEvent.pointerEnter(await cellOf(container, far));
+
+    // Selection reverted to just d1 — the cancelled gesture left nothing behind.
+    expect(await screen.findByText("1 night")).toBeInTheDocument();
+
+    // And a fresh tap still accumulates (the gesture state was reset, not stuck).
+    tap(await cellOf(container, d3));
+    expect(await screen.findByText("2 nights selected")).toBeInTheDocument();
+  });
+});
+
 describe("RoomCalendar — the action bar stays out of the calendar's way", () => {
   it("does not cover the grid with a backdrop, so more dates can be added after it opens", async () => {
     const { container } = renderCalendar();
@@ -179,6 +209,28 @@ describe("RoomCalendar — the action bar stays out of the calendar's way", () =
     // So tapping another (non-adjacent) date adds it rather than clearing.
     tap(await cellOf(container, d2));
     expect(await screen.findByText("2 nights selected")).toBeInTheDocument();
+  });
+});
+
+describe("RoomCalendar — guest day card", () => {
+  it("tapping a booked date opens the guest card with the guest and their note", async () => {
+    // Today is a booked night for Sea View (Anita Desai, in-house) with a seeded note.
+    const { container } = renderCalendar();
+    fireEvent.click(await cellOf(container, today));
+
+    const card = await screen.findByRole("dialog", { name: /guest details/i });
+    expect(within(card).getByText("Anita Desai")).toBeInTheDocument();
+    expect(within(card).getByText(/anniversary stay/i)).toBeInTheDocument();
+    // The source is named in words, not just a coloured dot.
+    expect(within(card).getByText("Direct")).toBeInTheDocument();
+  });
+
+  it("a free date still opens the edit panel, not the guest card", async () => {
+    const { container } = renderCalendar();
+    tap(await cellOf(container, addDays(today, 15)));
+
+    expect(await screen.findByRole("dialog", { name: "Edit dates" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /guest details/i })).toBeNull();
   });
 });
 

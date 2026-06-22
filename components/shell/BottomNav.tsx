@@ -28,7 +28,7 @@ export function BottomNav() {
   // Detail / sub-screens push over the tabs and show no bottom nav
   // (03-APP-FLOW §1; B2 booking detail + its edit screen, CH channels). The list
   // `/bookings` and `/settings` keep the nav — only a deeper sub-screen hides it.
-  if (/^\/(bookings\/[^/]+|settings\/channels|settings\/whatsapp|settings\/profile)/.test(pathname)) return null;
+  if (/^\/(bookings\/[^/]+|settings\/channels|settings\/whatsapp|settings\/profile|settings\/terms|settings\/privacy)/.test(pathname)) return null;
 
   return (
     <>

@@ -4,6 +4,7 @@ import { Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CellState } from "@/lib/calendar";
 import type { BookingSource } from "@/lib/database.types";
+import { SOURCE_DOT as SOURCE_STRIPE } from "@/lib/sources";
 
 /**
  * One calendar cell — the 9 validated states from 04-UIUX-BRIEF §6 (44×72,
@@ -13,16 +14,6 @@ import type { BookingSource } from "@/lib/database.types";
  *   selected/range = ink fill, white text
  *   blocked = surface-muted, dashed border, ban icon
  */
-const SOURCE_STRIPE: Record<BookingSource, string> = {
-  walk_in: "bg-ch-manual",
-  call: "bg-ch-manual",
-  direct: "bg-ch-direct",
-  airbnb: "bg-ch-airbnb",
-  booking: "bg-ch-booking",
-  agoda: "bg-ch-agoda",
-  mmt: "bg-ch-mmt",
-};
-
 const CONTAINER: Record<CellState, string> = {
   spacer: "",
   "past-blank": "bg-past-fill text-ink-3",
@@ -51,6 +42,8 @@ export interface CalendarCellProps {
   anchorId?: string;
   /** True when the cell can be tapped/blocked (available/today/blocked). */
   selectable?: boolean;
+  /** Tap/Enter handler for a BOOKED cell — opens the guest card (C2). */
+  onActivate?: () => void;
   ariaLabel?: string;
   onPointerDown?: (e: React.PointerEvent) => void;
   onPointerEnter?: (e: React.PointerEvent) => void;
@@ -67,6 +60,7 @@ export function CalendarCell({
   hasNote,
   anchorId,
   selectable,
+  onActivate,
   ariaLabel,
   onPointerDown,
   onPointerEnter,
@@ -79,6 +73,9 @@ export function CalendarCell({
 
   const booked = state === "past-booked" || state === "upcoming-booked";
   const onInk = state === "selected" || state === "range";
+  // A cell is interactive when it can be selected (free dates) OR activated (a
+  // booked date opens the guest card). The two never overlap.
+  const interactive = selectable || !!onActivate;
 
   return (
     <div
@@ -89,13 +86,22 @@ export function CalendarCell({
       role="gridcell"
       aria-label={ariaLabel}
       aria-selected={onInk || undefined}
-      tabIndex={selectable ? 0 : undefined}
+      tabIndex={interactive ? 0 : undefined}
       onPointerDown={onPointerDown}
       onPointerEnter={onPointerEnter}
-      onKeyDown={onKeyDown}
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (onActivate && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onActivate();
+          return;
+        }
+        onKeyDown?.(e);
+      }}
       className={cn(
         "relative flex h-[72px] w-[44px] select-none flex-col items-center justify-center overflow-hidden rounded-cell",
-        selectable && "cursor-pointer touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/40",
+        interactive && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/40",
+        selectable && "touch-none",
         CONTAINER[state],
       )}
     >

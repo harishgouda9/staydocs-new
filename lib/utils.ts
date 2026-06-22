@@ -38,11 +38,16 @@ function trimZero(n: number): string {
 
 type DateInput = string | Date;
 
-/** Milliseconds-since-epoch for the calendar day of a date (UTC-anchored). */
-function dayIndex(d: DateInput): number {
-  const ms =
-    typeof d === "string" ? Date.parse(`${d.slice(0, 10)}T00:00:00Z`) : d.getTime();
-  return Math.floor(ms / 86_400_000);
+/**
+ * Whole-day index for a date (UTC-anchored). Total by design: an empty/invalid
+ * string or a null/undefined value returns NaN rather than throwing — date fields
+ * (e.g. a cleared `type="date"` input) can momentarily hand us those, and a date
+ * helper must never crash the screen on them. Callers treat NaN as "no range yet".
+ */
+function dayIndex(d: DateInput | null | undefined): number {
+  if (typeof d === "string") return Math.floor(Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / 86_400_000);
+  if (d instanceof Date) return Math.floor(d.getTime() / 86_400_000);
+  return NaN;
 }
 
 /**
@@ -59,7 +64,9 @@ export function nightsBetween(checkIn: DateInput, checkOut: DateInput): number {
  *   addDays("2026-06-05", -1) -> "2026-06-04"
  */
 export function addDays(date: string, days: number): string {
-  const ms = (dayIndex(date) + days) * 86_400_000;
+  const base = dayIndex(date);
+  if (!Number.isFinite(base)) return date; // bad input → return it unchanged, never throw
+  const ms = (base + days) * 86_400_000;
   return new Date(ms).toISOString().slice(0, 10);
 }
 

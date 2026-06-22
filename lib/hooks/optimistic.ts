@@ -49,6 +49,7 @@ export function makeOptimisticBooking(
     total_amount: input.totalAmount ?? null,
     paid_amount: input.paidAmount ?? null,
     source: input.source,
+    notes: input.notes?.trim() || null,
     status: "confirmed",
     _pending: !pendingSync,
     _pendingSync: pendingSync || undefined,

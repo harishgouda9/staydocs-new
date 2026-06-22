@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Ban, ChevronLeft, Pencil, Share2 } from "lucide-react";
+import { Ban, ChevronLeft, Pencil, Share2, StickyNote } from "lucide-react";
 import { useAllBookings } from "@/lib/hooks/useAllBookings";
 import { useCancelBooking, useMarkPaid } from "@/lib/hooks/useBookingMutations";
 import type { ActiveBooking } from "@/lib/bookings";
@@ -165,6 +165,18 @@ export function BookingDetail({ id }: { id: string }) {
                 <span className="text-sage">Paid in full</span>
               </DetailRow>
             )}
+          </section>
+        )}
+
+        {/* Note (only when one is recorded) — the same warm highlight the calendar
+            guest card uses, so a note reads consistently wherever it appears. */}
+        {booking.notes?.trim() && (
+          <section className="rounded-card border border-amber-border bg-amber-tint p-4">
+            <div className="flex items-center gap-1.5">
+              <StickyNote size={14} strokeWidth={1.75} className="text-amber" aria-hidden />
+              <span className="text-[11px] font-medium uppercase tracking-widest text-amber">Note</span>
+            </div>
+            <p className="mt-1.5 text-[14px] leading-relaxed text-ink">{booking.notes.trim()}</p>
           </section>
         )}
 
