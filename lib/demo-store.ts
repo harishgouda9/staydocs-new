@@ -1,7 +1,9 @@
 /**
  * Demo store — the "Try without signing in" sales tool (03-APP-FLOW Flow E).
- * Seeded rooms + bookings live in sessionStorage only; demo NEVER touches
- * Supabase and NEVER throws (02-TRD §7). The double-booking block still works:
+ * Seeded rooms + bookings live in localStorage (so a demo the owner builds
+ * survives a reload and can be imported into a real account after they sign up);
+ * demo NEVER touches Supabase and NEVER throws (02-TRD §7). The double-booking
+ * block still works:
  * the same pure `findConflicts` is the authority here that the server is in real
  * mode, so an owner can watch a conflict get blocked in the demo.
  *
@@ -111,13 +113,14 @@ function booking(
     source,
     status,
     notes,
+    _demoSeed: true, // a sample row — excluded from the demo→account import
   };
 }
 
 function readStore(): DemoStore {
-  if (typeof sessionStorage === "undefined") return seedStore();
+  if (typeof localStorage === "undefined") return seedStore();
   try {
-    const raw = sessionStorage.getItem(STORE_KEY);
+    const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DemoStore>;
       // Back-compat: an older session may predate `overrides`.
@@ -132,21 +135,41 @@ function readStore(): DemoStore {
 }
 
 function writeStore(store: DemoStore): void {
-  if (typeof sessionStorage === "undefined") return;
+  if (typeof localStorage === "undefined") return;
   try {
-    sessionStorage.setItem(STORE_KEY, JSON.stringify(store));
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
   } catch {
-    // sessionStorage unavailable (private mode) — demo still works in-memory.
+    // localStorage unavailable (private mode) — demo still works in-memory.
   }
 }
 
 /** Drop the demo data so the next read re-seeds (used on exit and in tests). */
 export function resetDemoStore(): void {
-  if (typeof sessionStorage === "undefined") return;
+  if (typeof localStorage === "undefined") return;
   try {
-    sessionStorage.removeItem(STORE_KEY);
+    localStorage.removeItem(STORE_KEY);
   } catch {
     // ignore
+  }
+}
+
+/**
+ * Bookings the owner ADDED during the demo (not the seeded samples) — the set
+ * offered for import after they create a real account (Flow E export). Read from
+ * localStorage so it survives the demo→account transition, and works even once
+ * demo mode is off. Cancelled rows are excluded.
+ */
+export function userCreatedDemoBookings(): ActiveBooking[] {
+  // Raw read (never seed) — a real user who never demoed must not get a demo
+  // store written for them just by checking for importable bookings.
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Partial<DemoStore>;
+    return (parsed.bookings ?? []).filter((b) => !b._demoSeed && b.status !== "cancelled");
+  } catch {
+    return [];
   }
 }
 
@@ -202,6 +225,19 @@ export function resetDemoScans(): void {
 export function clearAllDemoState(): void {
   clearDemoMode();
   resetDemoStore();
+  resetDemoScans();
+  resetDemoNotifications();
+}
+
+/**
+ * Leave demo mode but KEEP the booking store, so the bookings the owner built in
+ * the demo survive into their new account and can be imported there (Flow E
+ * export). Clears the demo flag, the scan counter, and the seeded notifications
+ * only. The store is dropped later — after a successful import or an explicit
+ * discard (see lib/demo-export.ts / DemoImportPrompt).
+ */
+export function leaveDemoModeKeepBookings(): void {
+  clearDemoMode();
   resetDemoScans();
   resetDemoNotifications();
 }

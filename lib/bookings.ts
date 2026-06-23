@@ -97,6 +97,8 @@ export interface ActiveBooking {
   _pendingSync?: boolean;
   /** A queued change hit a sync-time conflict — needs the owner's attention. */
   _needsAttention?: boolean;
+  /** Demo-only: a seeded sample booking (excluded from the demo→account import). */
+  _demoSeed?: boolean;
 }
 
 /**

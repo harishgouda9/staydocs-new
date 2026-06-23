@@ -64,6 +64,12 @@ export function LoginForm() {
         {...register("password")}
       />
 
+      <div className="-mt-1 text-right">
+        <Link href="/forgot-password" className="text-[13px] font-medium text-sage underline">
+          Forgot password?
+        </Link>
+      </div>
+
       {formError && (
         <p role="alert" className="text-[13px] text-brick">
           {formError}

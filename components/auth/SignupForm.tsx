@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { signUp } from "@/lib/supabase";
 import { mapAuthError } from "@/lib/errors";
-import { clearAllDemoState } from "@/lib/demo-store";
+import { leaveDemoModeKeepBookings } from "@/lib/demo-store";
 
 const schema = z.object({
   fullName: z.string().trim().min(2, "Enter your name"),
@@ -44,8 +44,11 @@ export function SignupForm() {
         password: values.password,
         fullName: values.fullName,
       });
-      // Leaving demo for a real account — demo data is NOT migrated (Flow E).
-      clearAllDemoState();
+      // Leaving demo for a real account. Keep the demo bookings in localStorage
+      // so the owner can import them once their account + rooms exist (Flow E
+      // export); Today shows the import prompt. Only the demo flag/scans/seeded
+      // notifications are cleared here.
+      leaveDemoModeKeepBookings();
       if (needsEmailConfirmation) {
         setConfirmEmail(values.email);
         return;

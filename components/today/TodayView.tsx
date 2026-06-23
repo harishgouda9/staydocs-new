@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { TopBar } from "@/components/shell/TopBar";
 import { BookingCardCompact } from "@/components/today/BookingCardCompact";
+import { DemoImportPrompt } from "@/components/today/DemoImportPrompt";
 import { Button } from "@/components/ui/Button";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useAllBookings } from "@/lib/hooks/useAllBookings";
@@ -68,6 +69,7 @@ function TodayContent({
   return (
     <div className="flex flex-col gap-4">
       {account?.demo && <DemoHero />}
+      {account && !account.demo && <DemoImportPrompt />}
       <GreetingCard
         name={firstName(account?.fullName)}
         arrivals={arrivals.length}
@@ -90,14 +92,53 @@ function firstName(full?: string | null): string | null {
 
 // ── 1. Demo hero (demo only) ──────────────────────────────────────────────────
 
-/** A richer, actionable demo card at the top of Today — the sale, not just a notice. */
+/** Session key so the demo hero stays dismissed until the tab/session ends. */
+const DEMO_HERO_DISMISSED = "sd_demo_hero_dismissed";
+
+/**
+ * A richer, actionable demo card at the top of Today — the sale, not just a
+ * notice. It carries a temporary dismiss (✕) so the owner can clear it for the
+ * session while they explore; it returns next visit. Today only — Settings keeps
+ * its own persistent account card. Demo bookings are saved on the device now and
+ * can be brought into a new account, so the copy says so.
+ */
 function DemoHero() {
   const { exitDemo } = useAccountActions();
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(DEMO_HERO_DISMISSED) === "1") setDismissed(true);
+    } catch {
+      // sessionStorage unavailable — just show it
+    }
+  }, []);
+
+  function dismiss() {
+    setDismissed(true);
+    try {
+      sessionStorage.setItem(DEMO_HERO_DISMISSED, "1");
+    } catch {
+      // ignore — dismissal still applies for this render
+    }
+  }
+
+  if (dismissed) return null;
+
   return (
-    <section className="rounded-card border border-amber-border bg-beige px-5 py-4">
+    <section className="relative rounded-card border border-amber-border bg-beige px-5 py-4">
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Dismiss"
+        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-pill text-ink-3 hover:bg-amber-tint hover:text-ink-2"
+      >
+        <X size={18} strokeWidth={1.75} />
+      </button>
       <h2 className="text-[16px] font-semibold text-ink">You&apos;re exploring a demo</h2>
-      <p className="mt-1 text-[13px] text-ink-2">
-        Bookings here aren&apos;t saved. Create a free account to keep them.
+      <p className="mt-1 pr-7 text-[13px] text-ink-2">
+        Bookings you add are saved on this device. Create a free account to keep them and bring them
+        along.
       </p>
       <Button variant="sage" className="mt-3" onClick={() => exitDemo("/signup")}>
         Create free account

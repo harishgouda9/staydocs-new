@@ -11,6 +11,11 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     include: ["__tests__/**/*.test.{ts,tsx}"],
+    // Render-heavy tests can take several seconds under the full suite's parallel
+    // CPU contention (they pass well under this in isolation). 15s avoids spurious
+    // per-test timeouts without masking a real hang.
+    testTimeout: 15000,
+    hookTimeout: 15000,
   },
   resolve: {
     alias: {

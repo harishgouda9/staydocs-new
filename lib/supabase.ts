@@ -142,6 +142,27 @@ export async function signUp(params: {
   };
 }
 
+/**
+ * Send a password-reset email (Client Components). The link returns the user to
+ * /reset-password with a short-lived recovery session in the URL, where they set
+ * a new password. Supabase does not reveal whether the email exists (no account
+ * enumeration) and rate-limits sends server-side.
+ */
+export async function sendPasswordReset(email: string): Promise<void> {
+  const supabase = getBrowserClient();
+  const redirectTo =
+    typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) throw error;
+}
+
+/** Set a new password for the user in the active (recovery) session. */
+export async function updatePassword(password: string): Promise<void> {
+  const supabase = getBrowserClient();
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
 /** Sign out the current user (Client Components). */
 export async function signOut(): Promise<void> {
   const supabase = getBrowserClient();
