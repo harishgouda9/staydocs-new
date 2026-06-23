@@ -110,6 +110,15 @@ const nextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  webpack: (config) => {
+    // Silence the benign "Critical dependency: require function..." warning from
+    // Sentry's require-in-the-middle instrumentation — it's expected and harmless.
+    config.ignoreWarnings = [
+      ...(config.ignoreWarnings ?? []),
+      { module: /require-in-the-middle/ },
+    ];
+    return config;
+  },
   experimental: {
     // Enable instrumentation.ts so Sentry initialises at server/edge startup.
     instrumentationHook: true,

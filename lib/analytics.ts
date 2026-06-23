@@ -19,6 +19,9 @@ let initialised = false;
 /** Initialise PostHog on the client (no-op without a key, on the server, or twice). */
 export function initAnalytics(): void {
   if (initialised || typeof window === "undefined") return;
+  // Off in local dev — a key may be set in .env.local, but analytics must not run
+  // (or throw console errors / pollute prod data) on localhost. Live in prod/preview.
+  if (process.env.NODE_ENV === "development") return;
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   if (!key) return;
   initialised = true;

@@ -65,7 +65,8 @@ export function baseSentryOptions() {
     tracesSampleRate: 0.1,
     // Sentry must not attach IP/cookies/etc. We add only an id in beforeSend.
     sendDefaultPii: false,
-    // Keep the SDK quiet in the console.
-    enabled: Boolean(sentryDsn()),
+    // Off in local dev — a DSN may be set in .env.local, but we don't want dev
+    // errors/traces hitting Sentry (noise + console errors). Live in prod/preview.
+    enabled: Boolean(sentryDsn()) && process.env.NODE_ENV !== "development",
   };
 }
