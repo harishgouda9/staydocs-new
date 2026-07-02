@@ -51,7 +51,7 @@ beforeEach(() => {
       return store.size;
     },
   });
-  vi.mocked(useSyncConflicts).mockReturnValue({ data: [] } as ReturnType<typeof useSyncConflicts>);
+  vi.mocked(useSyncConflicts).mockReturnValue({ data: [] } as unknown as ReturnType<typeof useSyncConflicts>);
 });
 
 describe("CalendarScreen — view toggle", () => {
