@@ -43,11 +43,17 @@ interface GeminiResponse {
 export async function scanImageWithVision(input: VisionInput): Promise<unknown> {
   const apiKey = process.env.OCR_API_KEY;
   if (!apiKey) throw new Error("OCR_API_KEY is not configured");
+  if (!input?.imageBase64 || !input?.mimeType) {
+    throw new Error("OCR input is incomplete");
+  }
   const model = process.env.OCR_MODEL || "gemini-2.0-flash";
 
-  const res = await fetch(`${ENDPOINT}/${model}:generateContent?key=${apiKey}`, {
+  const res = await fetch(`${ENDPOINT}/${model}:generateContent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       contents: [
         {

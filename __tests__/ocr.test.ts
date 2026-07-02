@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   parseOcrResult,
   ocrToBookingPrefill,
@@ -31,6 +31,12 @@ const MODEL_JSON = {
   },
 };
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+  delete process.env.OCR_API_KEY;
+});
+
 describe("mock scan — validate then map to a prefilled booking", () => {
   it("parses a good read and maps every field", () => {
     const parsed = parseOcrResult(MODEL_JSON);
@@ -61,6 +67,23 @@ describe("mock scan — validate then map to a prefilled booking", () => {
     expect(normalizeSource("WhatsApp")).toBe("direct");
     expect(normalizeSource("nonsense")).toBeUndefined();
   });
+});
+
+it("sends the OCR API key in a header instead of the URL", async () => {
+  process.env.OCR_API_KEY = "test-key";
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ candidates: [{ content: { parts: [{ text: '{"guest_name":"Ada"}' }] } }] }),
+  });
+  vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+
+  const { scanImageWithVision } = await import("@/lib/ocr-vision");
+  await scanImageWithVision({ imageBase64: "abc", mimeType: "image/jpeg" });
+
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined];
+  expect(url).not.toContain("key=test-key");
+  const headers = init?.headers as Record<string, string> | undefined;
+  expect(headers).toMatchObject({ "x-goog-api-key": "test-key" });
 });
 
 describe("free cap — the 11th scan is a soft upsell, never an error", () => {
