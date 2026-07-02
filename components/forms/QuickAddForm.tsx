@@ -130,6 +130,13 @@ export function QuickAddForm({
   const checkIn = watch("checkIn") ?? "";
   const checkOut = watch("checkOut") ?? "";
 
+  // Register fields that ALSO need a local ref (for .focus()). A plain
+  // `{...register("x")} ref={localRef}` would OVERWRITE react-hook-form's ref —
+  // the field never registers, RHF ignores its events, and submit sends
+  // undefined (the "can't save a booking" bug). Merge both refs instead.
+  const { ref: roomFieldRef, ...roomField } = register("roomId");
+  const { ref: checkInFieldRef, ...checkInField } = register("checkIn");
+
   // Best-effort: preselect the room whose name matches the OCR room hint.
   useEffect(() => {
     if (matchedRoomHint.current || roomId || !roomHint || rooms.length === 0) return;
@@ -251,8 +258,11 @@ export function QuickAddForm({
         options={roomOptions}
         flag={flagged("roomId")}
         error={errors.roomId?.message}
-        {...register("roomId")}
-        ref={roomRef}
+        {...roomField}
+        ref={(el) => {
+          roomFieldRef(el);
+          roomRef.current = el;
+        }}
       />
 
       <div className="grid grid-cols-2 gap-3">
@@ -262,8 +272,11 @@ export function QuickAddForm({
             type="date"
             flag={flagged("checkIn")}
             error={errors.checkIn?.message}
-            {...register("checkIn")}
-            ref={checkInRef}
+            {...checkInField}
+            ref={(el) => {
+              checkInFieldRef(el);
+              checkInRef.current = el;
+            }}
           />
           <DateAvailabilityHint
             date={checkIn}

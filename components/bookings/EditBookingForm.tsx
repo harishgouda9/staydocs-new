@@ -82,6 +82,13 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
   const checkIn = watch("checkIn") ?? "";
   const checkOut = watch("checkOut") ?? "";
 
+  // Register fields that ALSO need a local ref (for .focus()). A plain
+  // `{...register("x")} ref={localRef}` would OVERWRITE react-hook-form's ref —
+  // the field never registers, RHF ignores its events, and submit sends
+  // undefined (the "can't save a booking" bug). Merge both refs instead.
+  const { ref: roomFieldRef, ...roomField } = register("roomId");
+  const { ref: checkInFieldRef, ...checkInField } = register("checkIn");
+
   // Exclude the booking being edited from conflict checks (can't conflict with itself).
   const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut, booking.id, blockedByRoom);
   const roomOptions: SelectOption[] = availableRooms.map((r) => ({ value: r.id, label: r.name }));
@@ -143,8 +150,11 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
         placeholder="Choose a room"
         options={roomOptions}
         error={errors.roomId?.message}
-        {...register("roomId")}
-        ref={roomRef}
+        {...roomField}
+        ref={(el) => {
+          roomFieldRef(el);
+          roomRef.current = el;
+        }}
       />
 
       <div className="grid grid-cols-2 gap-3">
@@ -152,8 +162,11 @@ export function EditBookingForm({ booking, onSaved }: EditBookingFormProps) {
           label="Check-in"
           type="date"
           error={errors.checkIn?.message}
-          {...register("checkIn")}
-          ref={checkInRef}
+          {...checkInField}
+          ref={(el) => {
+            checkInFieldRef(el);
+            checkInRef.current = el;
+          }}
         />
         <Input
           label="Check-out"
