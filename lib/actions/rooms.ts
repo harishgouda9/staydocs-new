@@ -39,8 +39,14 @@ export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
 
   const supabase = await getServerClient();
 
-  // The owner's property (RLS returns only their own).
-  const { data: property } = await supabase.from("properties").select("id").limit(1).maybeSingle();
+  // The owner's property (RLS returns only their own). Ordered by created_at
+  // so an owner with more than one property deterministically gets the first.
+  const { data: property } = await supabase
+    .from("properties")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
   if (!property) return serverFailure("Finish setting up your property first.");
 
   // Free-plan room cap (F9) — count existing rooms, then gate the +1.
