@@ -1,6 +1,6 @@
 {
-    // Run "dev: npm run dev" (F5) to start the StayDocs dev server on
-    // http://localhost:3000. "Launch Chrome" opens a debug browser against it.
+    // "setup: npm install" installs dependencies after a package.json change.
+    // "dev: npm run dev" (F5) starts the StayDocs dev server on localhost:3000.
     "version": "0.2.0",
     "configurations": [
         {
@@ -8,6 +8,13 @@
             "request": "launch",
             "name": "dev: npm run dev",
             "command": "npm run dev",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "type": "node-terminal",
+            "request": "launch",
+            "name": "setup: npm install",
+            "command": "npm install",
             "cwd": "${workspaceFolder}"
         },
         {
