@@ -43,15 +43,17 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local tool artifacts (claude-flow / agentdb / swarm)
+# local tool artifacts (claude-flow / agentdb / swarm / agent IDEs)
 .claude-flow/
 .swarm/
+.blackbox/
+.agents/
 agentdb.rvf
 agentdb.rvf.lock
 ruvector.db
+skills-lock.json
 
 # stray Obsidian vault (personal notes, not project code)
 /Staydocs app/
 
-# stray create-next-app scaffold (accidental, not part of StayDocs)
-/my-app/
+# stray create-next-app sca

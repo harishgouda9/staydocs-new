@@ -1,0 +1,21 @@
+{
+    // Run "dev: npm run dev" (F5) to start the StayDocs dev server on
+    // http://localhost:3000. "Launch Chrome" opens a debug browser against it.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "node-terminal",
+            "request": "launch",
+            "name": "dev: npm run dev",
+            "command": "npm run dev",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "type": "chrome",
+            "request": "launch",
+            "name": "Launch Chrome against localhost",
+            "url": "http://localhost:3000",
+            "webRoot": "${workspaceFolder}"
+        }
+    ]
+}
