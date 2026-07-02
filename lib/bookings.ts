@@ -70,6 +70,43 @@ export interface RoomRow {
   default_price: number;
 }
 
+/** Owner-editable room fields (Settings → Rooms). */
+export interface RoomInput {
+  name: string;
+  capacity: number;
+  defaultPrice: number;
+}
+
+/** Serializable outcome of a room create/update — safe to return from a server action. */
+export type RoomActionResult =
+  | { ok: true; room: RoomRow }
+  | { ok: false; kind: AppErrorKind; friendly: string };
+
+/**
+ * Boundary validation for a room write — PURE, shared verbatim by the demo
+ * store and the server action so both modes reject the same inputs with the
+ * same copy.
+ */
+export function normalizeRoomInput(
+  input: RoomInput,
+): { ok: true; value: RoomInput } | { ok: false; friendly: string } {
+  const name = input.name.trim();
+  if (!name) return { ok: false, friendly: "Give the room a name." };
+  if (name.length > 60) return { ok: false, friendly: "Keep the room name under 60 characters." };
+
+  const capacity = Math.trunc(Number(input.capacity));
+  if (!Number.isFinite(capacity) || capacity < 1 || capacity > 20) {
+    return { ok: false, friendly: "Guests per room should be between 1 and 20." };
+  }
+
+  const defaultPrice = Number(input.defaultPrice);
+  if (!Number.isFinite(defaultPrice) || defaultPrice < 0) {
+    return { ok: false, friendly: "Enter a valid price." };
+  }
+
+  return { ok: true, value: { name, capacity, defaultPrice } };
+}
+
 /**
  * A non-cancelled booking as rendered on Today and fed to the conflict engine.
  * Structurally satisfies `BookingLike`. `_pending` marks an optimistic row not
@@ -207,5 +244,11 @@ export function unwrapBookingResult(result: BookingActionResult): ActiveBooking 
   if (result.kind === "ConflictError") {
     throw new BookingConflictError(result.friendly, result.conflict);
   }
+  throw new AppError(result.kind, result.friendly);
+}
+
+/** Turn a server/demo room result into the saved room, or throw the typed error. */
+export function unwrapRoomResult(result: RoomActionResult): RoomRow {
+  if (result.ok) return result.room;
   throw new AppError(result.kind, result.friendly);
 }

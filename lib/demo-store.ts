@@ -12,6 +12,7 @@
 import { findConflicts } from "./availability";
 import {
   conflictResult,
+  normalizeRoomInput,
   type ActiveBooking,
   type BookingActionResult,
   type BookingInput,
@@ -19,13 +20,15 @@ import {
   type DayOverride,
   type OverrideInput,
   type OverrideResult,
+  type RoomActionResult,
+  type RoomInput,
   type RoomRow,
 } from "./bookings";
 import type { BookingStatus } from "./database.types";
 import { clearDemoMode } from "./demo-mode";
 import { FREE_OCR_CAP } from "./ocr";
 import { resetDemoNotifications } from "./notifications";
-import { FREE_BOOKING_LIMIT } from "./pro";
+import { FREE_BOOKING_LIMIT, FREE_ROOM_LIMIT, roomCapReached } from "./pro";
 import { addDays, todayIST } from "./utils";
 
 const STORE_KEY = "sd_demo_store";
@@ -340,6 +343,59 @@ export function demoCreate(input: BookingInput): BookingActionResult {
     writeStore(store);
   }
   return result;
+}
+
+/**
+ * Add a room to the demo property (Settings → Rooms). Mirrors the server's
+ * free-plan cap so the same UpgradeModal upsell opens at the same point.
+ */
+export function demoAddRoom(input: RoomInput): RoomActionResult {
+  const store = readStore();
+
+  const checked = normalizeRoomInput(input);
+  if (!checked.ok) return { ok: false, kind: "ServerError", friendly: checked.friendly };
+
+  if (roomCapReached(store.rooms.length, 1, false)) {
+    return {
+      ok: false,
+      kind: "QuotaExceeded",
+      friendly: `The demo includes up to ${FREE_ROOM_LIMIT} rooms — the same as a free account. Upgrade to Pro for unlimited rooms.`,
+    };
+  }
+
+  const room: RoomRow = {
+    id: cryptoId(),
+    name: checked.value.name,
+    capacity: checked.value.capacity,
+    default_price: checked.value.defaultPrice,
+  };
+  store.rooms.push(room);
+  writeStore(store);
+  return { ok: true, room };
+}
+
+/**
+ * Edit a demo room. The demo store denormalises `room_name` onto each booking
+ * row (the server derives it at read time instead), so a rename patches every
+ * booking of that room to keep Today/list copy in step.
+ */
+export function demoUpdateRoom(input: RoomInput & { id: string }): RoomActionResult {
+  const store = readStore();
+
+  const checked = normalizeRoomInput(input);
+  if (!checked.ok) return { ok: false, kind: "ServerError", friendly: checked.friendly };
+
+  const room = store.rooms.find((r) => r.id === input.id);
+  if (!room) return { ok: false, kind: "ServerError", friendly: "That room no longer exists." };
+
+  room.name = checked.value.name;
+  room.capacity = checked.value.capacity;
+  room.default_price = checked.value.defaultPrice;
+  for (const b of store.bookings) {
+    if (b.room_id === room.id) b.room_name = room.name;
+  }
+  writeStore(store);
+  return { ok: true, room };
 }
 
 /** Cancel a demo booking (status change, never delete). */

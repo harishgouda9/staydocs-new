@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  BedDouble,
   CalendarSync,
   ChevronRight,
   Crown,
@@ -30,6 +31,13 @@ export default function SettingsPage() {
           tone="amber"
           title="StayDocs Pro"
           hint="Unlimited rooms, bookings, and more"
+        />
+        <Row
+          href="/settings/rooms"
+          icon={BedDouble}
+          tone="sage"
+          title="Rooms"
+          hint="Add a room or change its usual price"
         />
         <Row
           href="/settings/channels"

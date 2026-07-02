@@ -19,17 +19,21 @@ describe("bookingCapReached — free user blocked at the 31st booking (spec item
   });
 });
 
-describe("roomCapReached — free plan ceiling is 2 rooms", () => {
-  it("adding 2 rooms to an empty property is fine for a free user", () => {
-    expect(roomCapReached(0, 2, false)).toBe(false);
+describe("roomCapReached — free plan ceiling is 5 rooms", () => {
+  it("adding 5 rooms to an empty property is fine for a free user", () => {
+    expect(roomCapReached(0, 5, false)).toBe(false);
   });
 
-  it("adding 3 rooms to an empty property pushes a free user over", () => {
-    expect(roomCapReached(0, 3, false)).toBe(true);
+  it("adding 6 rooms to an empty property pushes a free user over", () => {
+    expect(roomCapReached(0, 6, false)).toBe(true);
   });
 
-  it("adding a 3rd room (2 existing + 1) is over for a free user", () => {
-    expect(roomCapReached(2, 1, false)).toBe(true);
+  it("adding a 3rd room (2 existing + 1) is fine for a free user", () => {
+    expect(roomCapReached(2, 1, false)).toBe(false);
+  });
+
+  it("adding a 6th room (5 existing + 1) is over for a free user", () => {
+    expect(roomCapReached(5, 1, false)).toBe(true);
   });
 
   it("Pro is unlimited rooms", () => {

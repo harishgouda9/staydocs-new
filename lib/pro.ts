@@ -9,7 +9,7 @@
 import type { TypedSupabaseClient } from "./supabase";
 
 /** Free plan ceilings (02-TRD §6). */
-export const FREE_ROOM_LIMIT = 2;
+export const FREE_ROOM_LIMIT = 5;
 export const FREE_BOOKING_LIMIT = 30;
 
 /**

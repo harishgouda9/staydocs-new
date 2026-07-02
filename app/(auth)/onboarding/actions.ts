@@ -42,15 +42,14 @@ export async function createPropertyWithRooms(
   const supabase = await getServerClient();
 
   // Free-plan room cap (F9). A brand-new owner is on the free plan, so onboarding
-  // with more than FREE_ROOM_LIMIT rooms is gated. Onboarding is the ONLY
-  // room-creation chokepoint today (there is no standalone add-room screen yet),
-  // so this is the single place the cap is enforced.
+  // with more than FREE_ROOM_LIMIT rooms is gated. Settings → Rooms (createRoom
+  // in lib/actions/rooms.ts) enforces the same cap for rooms added later.
   const isPro = await currentUserIsPro(supabase);
   if (roomCapReached(0, rooms.length, isPro)) {
     return {
       ok: false,
       error:
-        "Free accounts include up to 2 rooms. You can add your whole property after upgrading to Pro.",
+        "Free accounts include up to 5 rooms. You can add your whole property after upgrading to Pro.",
     };
   }
 
