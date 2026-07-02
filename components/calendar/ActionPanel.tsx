@@ -100,64 +100,76 @@ export function ActionPanel({
           building the selection: tap more dates to add/remove (a continuous run
           OR scattered dates), then book / block / note them. Dismiss with the ✕
           here or the Escape key. */}
+      {/* Compact bottom toolbar (still bottom, slimmer so dates remain visible). */}
       <div
         role="dialog"
         aria-label="Edit dates"
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[440px] rounded-t-sheet border-t border-hairline bg-surface px-5 pb-8 pt-4 shadow-[0_-8px_40px_rgba(31,29,27,0.18)]"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[440px] border-t border-hairline bg-surface px-3 py-2 shadow-[0_-8px_40px_rgba(31,29,27,0.18)]"
       >
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-[17px] font-semibold text-ink">{pillTitle}</h2>
-            <p className="mt-0.5 text-[13px] text-ink-2">
-              {contiguous ? pillRange : "Across separate dates"}
-            </p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-[14px] font-semibold text-ink">{pillTitle}</h2>
+            <p className="truncate text-[12px] text-ink-2">{contiguous ? pillRange : "Across separate dates"}</p>
+            {!canBook && <p className="mt-1 text-[11px] text-ink-3">Pick one continuous stretch of free nights to book.</p>}
           </div>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Clear selection"
-            className="-mr-1.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
+            className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
           >
-            <X size={20} strokeWidth={1.75} />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="mt-4 space-y-2">
-          <Button type="button" fullWidth variant="ink" loading={pending} disabled={!canBook || pending} onClick={onBook}>
-            Book these dates
-          </Button>
+        <div className="mt-2 grid grid-cols-12 items-center gap-2">
+          {/* Book */}
+          <div className="col-span-5">
+            <Button
+              type="button"
+              fullWidth
+              variant="ink"
+              loading={pending}
+              disabled={!canBook || pending}
+              onClick={onBook}
+            >
+              Book these dates
+            </Button>
+          </div>
 
-          {!canBook && (
-            <p className="text-[12px] text-ink-3">Pick one continuous stretch of free nights to book.</p>
-          )}
+          {/* Block/Open */}
+          <div className="col-span-4">
+            <Button
+              type="button"
+              fullWidth
+              variant={allBlocked ? "sage" : "secondary"}
+              loading={pending}
+              onClick={onToggleBlock}
+            >
+              {allBlocked ? (
+                <>
+                  <Check size={16} strokeWidth={1.75} />
+                  Open
+                </>
+              ) : (
+                <>
+                  <Ban size={16} strokeWidth={1.75} />
+                  Block these dates
+                </>
+              )}
+            </Button>
+          </div>
 
-          <Button
-            type="button"
-            fullWidth
-            variant={allBlocked ? "sage" : "secondary"}
-            loading={pending}
-            onClick={onToggleBlock}
-          >
-            {allBlocked ? (
-              <>
-                <Check size={18} strokeWidth={1.75} />
-                Open these dates
-              </>
-            ) : (
-              <>
-                <Ban size={18} strokeWidth={1.75} />
-                Block these dates
-              </>
-            )}
-          </Button>
+          {/* Note */}
+          <div className="col-span-3">
+            <Button type="button" fullWidth variant="secondary" disabled={pending} onClick={() => setNoteOpen(true)}>
+              Add a note
+            </Button>
+          </div>
 
-          <Button type="button" fullWidth variant="secondary" disabled={pending} onClick={() => setNoteOpen(true)}>
-            Add a note
-          </Button>
-        </div>
-
-        <div className="mt-4">
-          <div className="flex items-end gap-2">
+          {/* Price + Save */}
+          <div className="col-span-12 flex items-end gap-2">
             <div className="flex-1">
               <Input
                 label="Price per night"
@@ -177,7 +189,10 @@ export function ActionPanel({
               Save
             </Button>
           </div>
-          <p className="mt-1.5 text-[12px] text-ink-3">Leave empty and save to use the room&apos;s usual price.</p>
+
+          <p className="col-span-12 mt-1 text-[11px] text-ink-3">
+            Leave empty to use the room&apos;s usual price.
+          </p>
         </div>
       </div>
 

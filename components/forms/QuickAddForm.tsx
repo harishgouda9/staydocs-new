@@ -21,6 +21,7 @@ import {
   BookingConflictError,
   type BookingInput,
   type ConflictDetails,
+  type ActiveBooking,
 } from "@/lib/bookings";
 import { AppError } from "@/lib/errors";
 import { addDays, formatDateIN, nightsBetween, todayIST } from "@/lib/utils";
@@ -145,10 +146,17 @@ export function QuickAddForm({
   const availableRooms = getAvailableRooms(rooms, bookings, checkIn, checkOut, undefined, blockedByRoom);
   const roomOptions: SelectOption[] = availableRooms.map((r) => ({ value: r.id, label: r.name }));
 
+  const rangeValid = isValidRange(checkIn, checkOut);
+
+  // Both helpers return "no conflict" for an invalid/mid-selection range, so a
+  // datepicker's transient empty value never disables Save. If the chosen room
+  // becomes unavailable we KEEP the selection (marked "— booked/blocked" below)
+  // rather than silently switching rooms — the owner must see and resolve it.
   const liveConflicts = findConflicts(bookings, roomId, checkIn, checkOut);
   const roomBlocked = isRangeBlocked(blockedByRoom.get(roomId) ?? [], checkIn, checkOut);
   const hasConflict = liveConflicts.length > 0 || roomBlocked;
-  const nights = isValidRange(checkIn, checkOut) ? nightsBetween(checkIn, checkOut) : 0;
+
+  const nights = rangeValid ? nightsBetween(checkIn, checkOut) : 0;
 
   // Keep a now-unavailable selection visible (marked) instead of silently vanishing.
   if (roomId && !availableRooms.some((r) => r.id === roomId)) {
@@ -248,22 +256,43 @@ export function QuickAddForm({
       />
 
       <div className="grid grid-cols-2 gap-3">
-        <Input
-          label="Check-in"
-          type="date"
-          flag={flagged("checkIn")}
-          error={errors.checkIn?.message}
-          {...register("checkIn")}
-          ref={checkInRef}
-        />
-        <Input
-          label="Check-out"
-          type="date"
-          min={checkIn}
-          flag={flagged("checkOut")}
-          error={errors.checkOut?.message}
-          {...register("checkOut")}
-        />
+        <div>
+          <Input
+            label="Check-in"
+            type="date"
+            flag={flagged("checkIn")}
+            error={errors.checkIn?.message}
+            {...register("checkIn")}
+            ref={checkInRef}
+          />
+          <DateAvailabilityHint
+            date={checkIn}
+            blockedDates={blockedByRoom.get(roomId) ?? []}
+            bookings={bookings}
+            roomId={roomId}
+          />
+        </div>
+
+        <div>
+          <Input
+            label="Check-out"
+            type="date"
+            min={checkIn}
+            flag={flagged("checkOut")}
+            error={errors.checkOut?.message}
+            {...register("checkOut")}
+          />
+          {/* Check-out date is the range end (no night starts on check-out), so
+              show availability for the LAST night of the stay: (checkOut - 1).
+              Only when the range is valid — a mid-selection checkOut <= checkIn
+              would point the hint at a night outside the stay. */}
+          <DateAvailabilityHint
+            date={rangeValid ? addDays(checkOut, -1) : ""}
+            blockedDates={blockedByRoom.get(roomId) ?? []}
+            bookings={bookings}
+            roomId={roomId}
+          />
+        </div>
       </div>
 
       <AvailabilityLine
@@ -338,6 +367,41 @@ export function QuickAddForm({
       onClose={() => setUpgrade(null)}
     />
     </>
+  );
+}
+
+function DateAvailabilityHint({
+  date,
+  blockedDates,
+  bookings,
+  roomId,
+}: {
+  date: string;
+  blockedDates: readonly string[];
+  bookings: readonly ActiveBooking[];
+  roomId: string;
+}) {
+  // The hint is per picked date, treated as the night [d, d+1) against
+  // EXISTING bookings/blocks for the selected room.
+  if (!date || !roomId) return null;
+
+  const nightStart = date;
+  const nightEnd = addDays(date, 1);
+
+  const blocked = isRangeBlocked(blockedDates, nightStart, nightEnd);
+  const hasConflict = findConflicts(bookings, roomId, nightStart, nightEnd).length > 0;
+
+  const available = !blocked && !hasConflict;
+
+  return (
+    <p
+      className={[
+        "mt-1.5 text-[12px] font-medium",
+        available ? "text-sage" : "text-brick",
+      ].join(" ")}
+    >
+      {available ? "Date is available" : "Date is unavailable"}
+    </p>
   );
 }
 
