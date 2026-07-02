@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, Check, X } from "lucide-react";
+import { Ban, Check, StickyNote, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { NoteSheet } from "@/components/sheets/NoteSheet";
@@ -95,81 +95,96 @@ export function ActionPanel({
 
   return (
     <>
-      {/* Non-modal bottom bar — deliberately NO full-screen backdrop, so the
+      {/* Non-modal bottom drawer — deliberately NO full-screen backdrop, so the
           calendar stays tappable while it's open. That's what lets the owner keep
           building the selection: tap more dates to add/remove (a continuous run
           OR scattered dates), then book / block / note them. Dismiss with the ✕
-          here or the Escape key. */}
-      {/* Compact bottom toolbar (still bottom, slimmer so dates remain visible). */}
+          here or the Escape key. Rounded-sheet top + grab handle read as a
+          drawer; hierarchy is one ink hero action, then quieter tools. */}
       <div
         role="dialog"
         aria-label="Edit dates"
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[440px] border-t border-hairline bg-surface px-3 py-2 shadow-[0_-8px_40px_rgba(31,29,27,0.18)]"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[440px] rounded-t-sheet border-t border-hairline bg-surface px-4 pb-4 pt-2 shadow-[0_-12px_48px_rgba(31,29,27,0.16)]"
       >
+        <div aria-hidden className="mx-auto mb-2.5 h-1 w-9 rounded-pill bg-hairline" />
+
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-[14px] font-semibold text-ink">{pillTitle}</h2>
-            <p className="truncate text-[12px] text-ink-2">{contiguous ? pillRange : "Across separate dates"}</p>
-            {!canBook && <p className="mt-1 text-[11px] text-ink-3">Pick one continuous stretch of free nights to book.</p>}
+            <div className="flex items-center gap-2">
+              <span aria-hidden className="h-2 w-2 shrink-0 rounded-pill bg-sage" />
+              <h2 className="truncate text-[15px] font-semibold text-ink">{pillTitle}</h2>
+            </div>
+            <p className="mt-0.5 truncate pl-4 text-[12px] text-ink-2">
+              {contiguous ? pillRange : "Across separate dates"}
+            </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Clear selection"
-            className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
+            className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-muted"
           >
             <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="mt-2 grid grid-cols-12 items-center gap-2">
-          {/* Book */}
-          <div className="col-span-5">
-            <Button
-              type="button"
-              fullWidth
-              variant="ink"
-              loading={pending}
-              disabled={!canBook || pending}
-              onClick={onBook}
-            >
-              Book these dates
-            </Button>
-          </div>
+        {!canBook && (
+          <p className="mt-1.5 text-[12px] text-ink-3">
+            Pick one continuous stretch of free nights to book.
+          </p>
+        )}
 
-          {/* Block/Open */}
-          <div className="col-span-4">
-            <Button
-              type="button"
-              fullWidth
-              variant={allBlocked ? "sage" : "secondary"}
-              loading={pending}
-              onClick={onToggleBlock}
-            >
-              {allBlocked ? (
-                <>
-                  <Check size={16} strokeWidth={1.75} />
-                  Open
-                </>
-              ) : (
-                <>
-                  <Ban size={16} strokeWidth={1.75} />
-                  Block these dates
-                </>
-              )}
-            </Button>
-          </div>
+        {/* Hero action */}
+        <div className="mt-3">
+          <Button
+            type="button"
+            fullWidth
+            variant="ink"
+            loading={pending}
+            disabled={!canBook || pending}
+            onClick={onBook}
+          >
+            Book these dates
+          </Button>
+        </div>
 
-          {/* Note */}
-          <div className="col-span-3">
-            <Button type="button" fullWidth variant="secondary" disabled={pending} onClick={() => setNoteOpen(true)}>
-              Add a note
-            </Button>
-          </div>
+        {/* Quieter tools — block/open and note, equal weight */}
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            fullWidth
+            variant={allBlocked ? "sage" : "secondary"}
+            loading={pending}
+            onClick={onToggleBlock}
+          >
+            {allBlocked ? (
+              <>
+                <Check size={16} strokeWidth={1.75} />
+                Open these dates
+              </>
+            ) : (
+              <>
+                <Ban size={16} strokeWidth={1.75} />
+                Block these dates
+              </>
+            )}
+          </Button>
+          <Button
+            type="button"
+            fullWidth
+            variant="secondary"
+            disabled={pending}
+            onClick={() => setNoteOpen(true)}
+          >
+            <StickyNote size={16} strokeWidth={1.75} />
+            Add a note
+          </Button>
+        </div>
 
-          {/* Price + Save */}
-          <div className="col-span-12 flex items-end gap-2">
+        {/* Price, set apart on a muted card so it reads as its own tool */}
+        <div className="mt-3 rounded-card bg-surface-muted/60 p-3">
+          <div className="flex items-end gap-2">
             <div className="flex-1">
               <Input
                 label="Price per night"
@@ -189,8 +204,7 @@ export function ActionPanel({
               Save
             </Button>
           </div>
-
-          <p className="col-span-12 mt-1 text-[11px] text-ink-3">
+          <p className="mt-1.5 text-[11px] text-ink-3">
             Leave empty to use the room&apos;s usual price.
           </p>
         </div>
