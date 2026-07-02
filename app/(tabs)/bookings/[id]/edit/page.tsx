@@ -1,5 +1,4 @@
 import { EditBookingScreen } from "@/components/bookings/EditBookingScreen";
 
-export default function EditBookingPage({ params }: { params: { id: string } }) {
-  return <EditBookingScreen id={params.id} />;
-}
+// `params` is a Promise under Next 15's async request APIs.
+export default async function EditBookingPage({ params }: { params: Pr

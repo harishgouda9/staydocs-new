@@ -34,9 +34,9 @@ const CALENDAR_HEADERS = {
 
 export async function GET(
   _req: Request,
-  { params }: { params: { token: string } },
+  { params }: { params: Promise<{ token: string }> }, // async request API (Next 15)
 ): Promise<Response> {
-  const token = params.token.replace(/\.ics$/i, "");
+  const token = (await params).token.replace(/\.ics$/i, "");
   if (!token) return new Response("Not found", { status: 404 });
 
   let supabase;
@@ -95,5 +95,4 @@ async function loadOccupancy(
 }
 
 function feedResponse(body: string): Response {
-  return new Response(body, { status: 200, headers: CALENDAR_HEADERS });
-}
+  return new Response(body,

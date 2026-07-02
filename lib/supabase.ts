@@ -47,7 +47,7 @@ export function getBrowserClient(): TypedSupabaseClient {
 export async function getServerClient(): Promise<TypedSupabaseClient> {
   const { url, anonKey } = supabaseEnv();
   const { cookies } = await import("next/headers");
-  const cookieStore = cookies();
+  const cookieStore = await cookies(); // async request API (Next 15)
 
   return createServerClient<Database>(url, anonKey, {
     cookies: {
@@ -173,6 +173,4 @@ export async function signOut(): Promise<void> {
 /** Update the signed-in user's display name → user metadata (Client Components). */
 export async function updateFullName(fullName: string): Promise<void> {
   const supabase = getBrowserClient();
-  const { error } = await supabase.auth.updateUser({ data: { full_name: fullName } });
-  if (error) throw error;
-}
+  const { error } = await supabase.auth.updateUser({ data: { full_name: fullNa

@@ -119,15 +119,12 @@ const nextConfig = {
     ];
     return config;
   },
-  experimental: {
-    // Enable instrumentation.ts so Sentry initialises at server/edge startup.
-    instrumentationHook: true,
-    // Keep node-ical (and its rrule/BigInt-using deps) OUT of the webpack server
-    // bundle — bundling mangles them and crashes at import ("o.BigInt is not a
-    // function"). Required from node_modules at runtime instead. Only the iCal
-    // import path (parse/sync routes) pulls it in; export uses a pure generator.
-    serverComponentsExternalPackages: ["node-ical"],
-  },
-};
-
-module.exports = withPWA(nextConfig);
+  // instrumentation.ts is stable in Next 15 (no experimental flag needed) —
+  // Sentry still initialises at server/edge startup.
+  //
+  // Keep node-ical (and its rrule/BigInt-using deps) OUT of the webpack server
+  // bundle — bundling mangles them and crashes at import ("o.BigInt is not a
+  // function"). Required from node_modules at runtime instead. Only the iCal
+  // import path (parse/sync routes) pulls it in; export uses a pure generator.
+  // (Renamed from experimental.serverComponentsExternalPackages in Next 15.)
+  serverExternalPack

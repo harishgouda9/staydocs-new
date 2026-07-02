@@ -1,5 +1,4 @@
 import { BookingDetail } from "@/components/bookings/BookingDetail";
 
-export default function BookingDetailPage({ params }: { params: { id: string } }) {
-  return <BookingDetail id={params.id} />;
-}
+// `params` is a Promise under Next 15's async request APIs.
+export default async function BookingDetailPage({ params }: { params
