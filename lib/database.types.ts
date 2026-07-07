@@ -17,6 +17,10 @@ export type BookingSource =
 export type PlanType = "monthly" | "annual";
 export type SubStatus = "pending" | "active" | "expired";
 
+// Plan tier (0006_channex.sql). plan_type is the billing period; plan_tier is
+// which paid plan an active subscription grants.
+export type PlanTier = "free" | "pro" | "max";
+
 export interface Database {
   public: {
     Tables: {
@@ -154,6 +158,7 @@ export interface Database {
           last_synced_at: string | null;
           sync_error: string | null;
           auto_sync_enabled: boolean;
+          sync_method: string; // 'ical' | 'channex' (0006_channex.sql)
           created_at: string;
         };
         Insert: {
@@ -166,6 +171,7 @@ export interface Database {
           last_synced_at?: string | null;
           sync_error?: string | null;
           auto_sync_enabled?: boolean;
+          sync_method?: string; // 'ical' | 'channex' (0006_channex.sql)
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["channels"]["Insert"]>;
@@ -235,6 +241,7 @@ export interface Database {
           owner_id: string;
           plan: PlanType | null;
           status: SubStatus;
+          tier: PlanTier;
           razorpay_order_id: string | null;
           razorpay_payment_id: string | null;
           period_start: string | null;
@@ -247,6 +254,7 @@ export interface Database {
           owner_id: string;
           plan?: PlanType | null;
           status?: SubStatus;
+          tier?: PlanTier;
           razorpay_order_id?: string | null;
           razorpay_payment_id?: string | null;
           period_start?: string | null;
@@ -319,6 +327,106 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["whatsapp_log"]["Insert"]>;
         Relationships: [];
       };
+      channex_connections: {
+        Row: {
+          property_id: string;
+          channex_property_id: string;
+          status: string; // 'setup' | 'active' | 'error' | 'disabled'
+          active_channel_types: BookingSource[];
+          last_full_sync_at: string | null;
+          sync_error: string | null;
+          created_at: string;
+        };
+        Insert: {
+          property_id: string;
+          channex_property_id: string;
+          status?: string;
+          active_channel_types?: BookingSource[];
+          last_full_sync_at?: string | null;
+          sync_error?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["channex_connections"]["Insert"]>;
+        Relationships: [];
+      };
+      channex_room_types: {
+        Row: {
+          id: string;
+          property_id: string;
+          name: string;
+          room_ids: string[];
+          occupancy: number;
+          base_rate: number;
+          channex_room_type_id: string | null;
+          channex_rate_plan_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          name: string;
+          room_ids: string[];
+          occupancy?: number;
+          base_rate: number;
+          channex_room_type_id?: string | null;
+          channex_rate_plan_id?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["channex_room_types"]["Insert"]>;
+        Relationships: [];
+      };
+      channex_outbox: {
+        Row: {
+          id: number;
+          property_id: string;
+          kind: string; // 'availability' | 'restrictions'
+          date_from: string;
+          date_to: string;
+          channex_room_type_id: string | null;
+          status: string; // 'pending' | 'sent' | 'failed'
+          attempts: number;
+          next_attempt_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: number;
+          property_id: string;
+          kind: string;
+          date_from: string;
+          date_to: string;
+          channex_room_type_id?: string | null;
+          status?: string;
+          attempts?: number;
+          next_attempt_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["channex_outbox"]["Insert"]>;
+        Relationships: [];
+      };
+      channex_booking_revisions: {
+        Row: {
+          revision_id: string;
+          channex_booking_id: string;
+          property_id: string | null;
+          kind: string | null;
+          staydocs_booking_id: string | null;
+          outcome: string;
+          raw: Record<string, unknown> | null;
+          processed_at: string;
+        };
+        Insert: {
+          revision_id: string;
+          channex_booking_id: string;
+          property_id?: string | null;
+          kind?: string | null;
+          staydocs_booking_id?: string | null;
+          outcome: string;
+          raw?: Record<string, unknown> | null;
+          processed_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["channex_booking_revisions"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -328,12 +436,15 @@ export interface Database {
       increment_ocr_usage: { Args: Record<string, never>; Returns: number };
       // Pro check — ships with the billing migration (0003); absent until then.
       current_user_is_pro: { Args: Record<string, never>; Returns: boolean };
+      // Caller's active plan tier, or 'free' when no active row (0006_channex.sql).
+      current_user_tier: { Args: Record<string, never>; Returns: PlanTier };
     };
     Enums: {
       booking_status: BookingStatus;
       booking_source: BookingSource;
       plan_type: PlanType;
       sub_status: SubStatus;
+      plan_tier: PlanTier;
     };
     CompositeTypes: Record<string, never>;
   };

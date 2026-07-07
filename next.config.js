@@ -127,4 +127,7 @@ const nextConfig = {
   // function"). Required from node_modules at runtime instead. Only the iCal
   // import path (parse/sync routes) pulls it in; export uses a pure generator.
   // (Renamed from experimental.serverComponentsExternalPackages in Next 15.)
-  serverExternalPack
+  serverExternalPackages: ["node-ical"],
+};
+
+module.exports = withPWA(nextConfig);

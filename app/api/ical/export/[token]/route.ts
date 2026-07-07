@@ -95,4 +95,5 @@ async function loadOccupancy(
 }
 
 function feedResponse(body: string): Response {
-  return new Response(body,
+  return new Response(body, { status: 200, headers: CALENDAR_HEADERS });
+}
