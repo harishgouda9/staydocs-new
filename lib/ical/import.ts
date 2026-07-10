@@ -16,8 +16,16 @@
  *    the route can write a sync_conflicts row + raise a notification.
  */
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
-import { rangesOverlap } from "@/lib/availability";
 import type { RoomMapping } from "./channels";
+// The occupancy model + placement primitives were extracted (09 CX2) to a shared
+// planner so the Channex engine reuses the exact same logic. iCal behavior here is
+// unchanged — these are the former local helpers, now imported verbatim.
+import {
+  buildOccupancy,
+  overlapIn,
+  replaceInterval,
+  type OccupancyInterval as Interval,
+} from "@/lib/channex/placement";
 
 /** A VEVENT reduced to what import needs (dates are half-open [in, out)). */
 export interface ParsedEvent {
@@ -70,34 +78,6 @@ export interface ImportPlan {
  */
 export function reservationKey(channelType: BookingSource, uid: string): string {
   return `${channelType}:${uid}`;
-}
-
-interface Interval {
-  id: string;
-  in: string;
-  out: string;
-}
-
-/** A mutable per-room occupancy model the planner updates as it places events. */
-function buildOccupancy(existing: readonly ExistingBooking[], roomIds: readonly string[]): Map<string, Interval[]> {
-  const occ = new Map<string, Interval[]>();
-  for (const id of roomIds) occ.set(id, []);
-  for (const b of existing) {
-    if (b.status === "cancelled") continue;
-    const list = occ.get(b.room_id);
-    if (!list) continue; // booking in a room not mapped to this channel — ignore
-    list.push({ id: b.id, in: b.check_in, out: b.check_out });
-  }
-  return occ;
-}
-
-/** First interval in `roomId` overlapping [in, out), or null. */
-function overlapIn(occ: Map<string, Interval[]>, roomId: string, cin: string, cout: string): Interval | null {
-  const list = occ.get(roomId) ?? [];
-  for (const iv of list) {
-    if (rangesOverlap(cin, cout, iv.in, iv.out)) return iv;
-  }
-  return null;
 }
 
 /**
@@ -166,16 +146,4 @@ export function planImport(
     conflicts: all.filter((i) => i.action === "conflict"),
     all,
   };
-}
-
-function replaceInterval(occ: Map<string, Interval[]>, roomId: string, id: string, cin: string, cout: string): void {
-  const list = occ.get(roomId);
-  if (!list) return;
-  const iv = list.find((x) => x.id === id);
-  if (iv) {
-    iv.in = cin;
-    iv.out = cout;
-  } else {
-    list.push({ id, in: cin, out: cout });
-  }
 }
