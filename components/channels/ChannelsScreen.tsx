@@ -23,13 +23,17 @@ import { ChannelCard } from "./ChannelCard";
 import { ExportLinkCard } from "./ExportLinkCard";
 import { SyncConflictCard } from "./SyncConflictCard";
 import { ConnectChannelFlow } from "./ConnectChannelFlow";
+import { InstantSyncSection } from "./InstantSyncSection";
 
 type BusyKey = { id: string; action: "sync" | "toggle" | "disconnect" | "rotate" | "resolve" | "room-rotate" } | null;
 
 /**
- * Channels (CS1, 03-APP-FLOW Flow F) — bring OTA bookings IN (import) and share
- * your calendar OUT (export), both directions guided. A sub-screen: it pushes
- * over the tabs (the nav hides for /settings/channels).
+ * Channels (CS1 + CX3) — a two-section list: "Calendar link" (the existing iCal
+ * UI, behavior untouched) and "Instant sync" (Channex, new). Owner language
+ * only: "updates every 30 minutes" vs "updates in seconds". Channels switched
+ * to instant sync leave the calendar-link list — they're shown (and guarded)
+ * in the instant-sync section instead. Demo mode renders BOTH sections from
+ * seeded fixtures with zero network.
  */
 export function ChannelsScreen() {
   const { data, isLoading, isError, refetch } = useChannelsData();
@@ -41,6 +45,15 @@ export function ChannelsScreen() {
 
   useEffect(() => setOrigin(window.location.origin), []);
 
+  const demo = data?.demo ?? false;
+  const rooms: RoomLite[] = demo ? DEMO_ROOMS : (data?.rooms ?? []);
+  // Switched channels (sync_method 'channex') live in the instant-sync section.
+  const calendarChannels: ChannelRow[] = demo
+    ? demoChannels()
+    : (data?.channels ?? []).filter((c) => c.sync_method !== "channex");
+  const allChannels: ChannelRow[] = demo ? demoChannels() : (data?.channels ?? []);
+  const conflicts = demo ? [] : (data?.conflicts ?? []);
+
   function invalidate() {
     return queryClient.invalidateQueries({ queryKey: channelKeys.all });
   }
@@ -48,6 +61,10 @@ export function ChannelsScreen() {
   function showFlash(msg: string) {
     setFlash(msg);
     setTimeout(() => setFlash(null), 4000);
+  }
+
+  function demoBlock() {
+    showFlash("This is a demo — create an account to connect your own sites.");
   }
 
   function summarizeSync(result: ChannelActionResult) {
@@ -61,6 +78,7 @@ export function ChannelsScreen() {
   }
 
   async function onSyncNow(id: string) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "sync" });
     const r = await syncChannelNow(id);
     setBusy(null);
@@ -69,13 +87,16 @@ export function ChannelsScreen() {
   }
 
   async function onToggleAuto(id: string, enabled: boolean) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "toggle" });
-    await setChannelAutoSync(id, enabled);
+    const r = await setChannelAutoSync(id, enabled);
     setBusy(null);
     await invalidate();
+    if (!r.ok) showFlash(r.friendly);
   }
 
   async function onDisconnect(id: string) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "disconnect" });
     await disconnectChannel(id);
     setBusy(null);
@@ -84,6 +105,7 @@ export function ChannelsScreen() {
   }
 
   async function onRotateChannel(id: string) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "rotate" });
     await rotateChannelExportToken(id);
     setBusy(null);
@@ -92,6 +114,7 @@ export function ChannelsScreen() {
   }
 
   async function onRotateRoom(id: string) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "room-rotate" });
     await rotateRoomExportToken(id);
     setBusy(null);
@@ -100,6 +123,7 @@ export function ChannelsScreen() {
   }
 
   async function onResolveConflict(id: string) {
+    if (demo) return demoBlock();
     setBusy({ id, action: "resolve" });
     await getBrowserClient().from("sync_conflicts").update({ status: "resolved" }).eq("id", id);
     setBusy(null);
@@ -132,19 +156,17 @@ export function ChannelsScreen() {
         <RetryCard onRetry={() => refetch()} />
       )}
 
-      {data?.demo && <DemoNotice />}
+      {data && !demo && rooms.length === 0 && <NoRooms />}
 
-      {data && !data.demo && data.rooms.length === 0 && <NoRooms />}
-
-      {data && !data.demo && data.rooms.length > 0 && (
+      {data && (demo || rooms.length > 0) && (
         <>
           {/* Open import conflicts (Flow F Part 1) */}
-          {data.conflicts.length > 0 && (
+          {conflicts.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="text-[15px] font-semibold text-ink">Needs your attention</h2>
-              {data.conflicts.map((c) => {
-                const channel = data.channels.find((ch) => ch.id === c.channel_id);
-                const room = data.rooms.find((r) => r.id === c.room_id);
+              {conflicts.map((c) => {
+                const channel = allChannels.find((ch) => ch.id === c.channel_id);
+                const room = rooms.find((r) => r.id === c.room_id);
                 return (
                   <SyncConflictCard
                     key={c.id}
@@ -159,13 +181,18 @@ export function ChannelsScreen() {
             </section>
           )}
 
-          {/* Import — connected sites */}
+          {/* Section 1 — Calendar link (existing iCal UI, behavior untouched) */}
           <section className="space-y-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-ink">Calendar link</h2>
+              <p className="mt-0.5 text-[13px] text-ink-2">Updates every 30 minutes.</p>
+            </div>
+
             <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-ink">Bring bookings in</h2>
+              <h3 className="text-[14px] font-medium text-ink">Bring bookings in</h3>
               <button
                 type="button"
-                onClick={() => setConnectOpen(true)}
+                onClick={() => (demo ? demoBlock() : setConnectOpen(true))}
                 className="inline-flex items-center gap-1.5 rounded-pill bg-ink px-3 py-2 text-[13px] font-medium text-surface hover:bg-ink/90"
               >
                 <Plus size={15} strokeWidth={1.75} />
@@ -173,17 +200,17 @@ export function ChannelsScreen() {
               </button>
             </div>
 
-            {data.channels.length === 0 ? (
+            {calendarChannels.length === 0 ? (
               <p className="rounded-card border border-dashed border-hairline bg-surface px-4 py-6 text-center text-[13px] text-ink-2">
                 No sites connected yet. Connect Airbnb, Booking.com, Agoda, or MakeMyTrip to pull their bookings
                 onto your calendar.
               </p>
             ) : (
-              data.channels.map((channel) => (
+              calendarChannels.map((channel) => (
                 <ChannelCard
                   key={channel.id}
                   channel={channel}
-                  rooms={data.rooms}
+                  rooms={rooms}
                   exportUrl={channelExportUrl(origin, channel)}
                   busy={{
                     syncing: busy?.id === channel.id && busy.action === "sync",
@@ -198,17 +225,14 @@ export function ChannelsScreen() {
                 />
               ))
             )}
-          </section>
 
-          {/* Export — per-room links */}
-          <section className="space-y-3">
             <div>
-              <h2 className="text-[15px] font-semibold text-ink">Share your calendar</h2>
+              <h3 className="text-[14px] font-medium text-ink">Share your calendar</h3>
               <p className="mt-0.5 text-[13px] text-ink-2">
                 Paste a room&apos;s link into a booking site so it blocks these dates automatically.
               </p>
             </div>
-            {data.rooms.map((room) => (
+            {rooms.map((room) => (
               <div key={room.id} className="space-y-2">
                 <p className="text-[13px] font-medium text-ink">{room.name}</p>
                 <ExportLinkCard
@@ -219,13 +243,18 @@ export function ChannelsScreen() {
               </div>
             ))}
           </section>
+
+          {/* Section 2 — Instant sync (CX3, gated server-side by CHANNEX_ENABLED) */}
+          <InstantSyncSection demo={demo} channels={allChannels} rooms={rooms} onFlash={showFlash} />
+
+          {demo && <DemoNotice />}
         </>
       )}
 
       <ConnectChannelFlow
         open={connectOpen}
         onClose={() => setConnectOpen(false)}
-        rooms={data?.rooms ?? []}
+        rooms={rooms}
         onConnected={(r) => {
           invalidate();
           summarizeSync(r);
@@ -233,6 +262,32 @@ export function ChannelsScreen() {
       />
     </main>
   );
+}
+
+// ── Demo fixtures (Flow E) — match the demo store's rooms; zero network ───────
+
+const DEMO_ROOMS: RoomLite[] = [
+  { id: "demo-room-sea", name: "Sea View", ical_export_token: "demo-sea" },
+  { id: "demo-room-garden", name: "Garden", ical_export_token: "demo-garden" },
+];
+
+/** One Airbnb calendar link (Booking.com runs on instant sync in the demo). */
+function demoChannels(): ChannelRow[] {
+  return [
+    {
+      id: "demo-channel-airbnb",
+      property_id: "demo-property",
+      channel_type: "airbnb",
+      ical_url: "https://www.airbnb.com/calendar/ical/demo.ics",
+      room_mapping: { mode: "room", room_ids: ["demo-room-sea"] },
+      export_token: "demo-export",
+      last_synced_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+      sync_error: null,
+      auto_sync_enabled: true,
+      sync_method: "ical",
+      created_at: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+    },
+  ];
 }
 
 function channelExportUrl(origin: string, channel: ChannelRow): string {

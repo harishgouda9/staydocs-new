@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { getCurrentUser, getServerClient, getServiceRoleClient } from "@/lib/supabase";
-import { OTA_TYPES, buildRoomMapping, type ChannelMode } from "@/lib/ical/channels";
+import { OTA_META, OTA_TYPES, buildRoomMapping, isOtaType, type ChannelMode } from "@/lib/ical/channels";
 import { syncChannel, type SyncResult } from "@/lib/ical/sync";
 import type { Database } from "@/lib/database.types";
 
@@ -58,6 +58,25 @@ export async function connectChannel(input: ConnectChannelInput): Promise<Channe
     return { ok: false, friendly: "Map this calendar to rooms in one property." };
   }
 
+  // Coexistence guard, direction 2 (docs/07 §4, 09 CX3): one method per OTA per
+  // property. If this property already syncs this OTA via instant sync (Channex),
+  // adding a calendar link for it would ingest every booking twice.
+  const { data: channexConn } = await supabase
+    .from("channex_connections")
+    .select("status,active_channel_types")
+    .eq("property_id", propertyId)
+    .maybeSingle();
+  if (
+    channexConn &&
+    channexConn.status !== "disabled" &&
+    (channexConn.active_channel_types ?? []).includes(data.channelType)
+  ) {
+    return {
+      ok: false,
+      friendly: `This property already syncs ${OTA_META[data.channelType].label} instantly. Turn off instant sync for it first to use a calendar link.`,
+    };
+  }
+
   const mapping = buildRoomMapping(data.mode as ChannelMode, data.roomIds);
   const { data: inserted, error } = await supabase
     .from("channels")
@@ -83,6 +102,11 @@ export async function connectChannel(input: ConnectChannelInput): Promise<Channe
 export async function syncChannelNow(channelId: string): Promise<ChannelActionResult> {
   const channel = await authorizeChannel(channelId);
   if (!channel) return authFail();
+  // Coexistence guard: a channel switched to instant sync must never be pulled
+  // by calendar link again — that would ingest its bookings twice (docs/07 §4).
+  if (channel.sync_method === "channex") {
+    return { ok: false, friendly: friendlySwitched(channel.channel_type) };
+  }
   const sync = await runSync(channel);
   return { ok: true, channelId, sync };
 }
@@ -122,19 +146,26 @@ export async function syncMyChannels(): Promise<ManualSyncResult> {
   let imported = 0;
   let updated = 0;
   let conflicts = 0;
-  for (const channel of channels as ChannelRow[]) {
+  // Channels switched to instant sync are skipped — same invariant as above.
+  const pullable = (channels as ChannelRow[]).filter((c) => c.sync_method !== "channex");
+  for (const channel of pullable) {
     const r = await syncChannel(service, channel);
     imported += r.imported;
     updated += r.updated;
     conflicts += r.conflicts;
   }
-  return { ok: true, channels: channels.length, imported, updated, conflicts };
+  return { ok: true, channels: pullable.length, imported, updated, conflicts };
 }
 
 /** Toggle auto-sync on/off for a channel. */
 export async function setChannelAutoSync(channelId: string, enabled: boolean): Promise<ChannelActionResult> {
   const channel = await authorizeChannel(channelId);
   if (!channel) return authFail();
+  // Coexistence guard: re-enabling auto-pull on a channel that moved to instant
+  // sync would run both engines on one OTA (docs/07 §4).
+  if (enabled && channel.sync_method === "channex") {
+    return { ok: false, friendly: friendlySwitched(channel.channel_type) };
+  }
   const supabase = await getServerClient();
   const { error } = await supabase.from("channels").update({ auto_sync_enabled: enabled }).eq("id", channelId);
   if (error) return { ok: false, friendly: "We couldn't update that. Please try again." };
@@ -179,6 +210,12 @@ export async function rotateRoomExportToken(roomId: string): Promise<{ ok: boole
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
+
+/** Copy for a channel that has moved to instant sync (owner language only). */
+function friendlySwitched(channelType: string): string {
+  const label = isOtaType(channelType) ? OTA_META[channelType].label : "this site";
+  return `${label} now updates instantly — the calendar link stays off so bookings never arrive twice.`;
+}
 
 /** Return the channel only if the signed-in user owns it (RLS does the gate). */
 async function authorizeChannel(channelId: string): Promise<ChannelRow | null> {

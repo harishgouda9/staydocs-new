@@ -147,6 +147,19 @@ export interface ChannexResource<A = Record<string, unknown>> {
   };
 }
 
+/** One webhook as listed by GET /webhooks (only the fields StayDocs reads). */
+export interface ChannexWebhook {
+  id: string;
+  type: string;
+  attributes: {
+    callback_url?: string;
+    event_mask?: string;
+    is_global?: boolean;
+    is_active?: boolean;
+    [key: string]: unknown;
+  };
+}
+
 /** A pulled booking revision — full field mapping happens in the CX4 handler. */
 export interface ChannexBookingRevision {
   id?: string;
@@ -172,6 +185,13 @@ export const channex = {
   },
   createWebhook(webhook: Record<string, unknown>) {
     return channexFetch<ChannexResource>("POST", "/webhooks", { body: { webhook } });
+  },
+  /** List registered webhooks — the CX3 idempotent check-then-create reads this. */
+  getWebhooks() {
+    return channexFetch<{ data: ChannexWebhook[]; meta?: Record<string, unknown> }>(
+      "GET",
+      "/webhooks",
+    );
   },
 
   // Outbound ARI — the outbox coalesces these and owns retries.

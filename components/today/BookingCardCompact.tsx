@@ -3,9 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CloudOff } from "lucide-react";
+import { SourceBadge } from "@/components/bookings/SourceBadge";
 import { BookingCardMenu } from "@/components/today/BookingCardMenu";
 import type { ActiveBooking } from "@/lib/bookings";
-import { SOURCE_DOT, SOURCE_LABEL } from "@/lib/sources";
 import { cn, formatDateIN } from "@/lib/utils";
 
 /**
@@ -34,9 +34,9 @@ export function BookingCardCompact({ booking }: { booking: ActiveBooking }) {
         className="flex items-center gap-3 rounded-card px-4 py-3 pr-11 active:bg-surface-muted"
       >
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-[15px] font-medium text-ink">{booking.guest_name}</p>
-            <SourceChip source={booking.source} />
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="min-w-0 truncate text-[15px] font-medium text-ink">{booking.guest_name}</p>
+            <SourceBadge source={booking.source} size="xs" />
           </div>
           <p className="mt-0.5 truncate text-[13px] text-ink-2">
             {booking.room_name} · {formatDateIN(booking.check_in)} – {formatDateIN(booking.check_out)}
@@ -61,15 +61,5 @@ export function BookingCardCompact({ booking }: { booking: ActiveBooking }) {
 
       <BookingCardMenu booking={booking} onOpenChange={setMenuOpen} />
     </div>
-  );
-}
-
-/** A small chip naming the booking source in words, with its muted channel dot. */
-function SourceChip({ source }: { source: ActiveBooking["source"] }) {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-2">
-      <span className={cn("h-1.5 w-1.5 rounded-full", SOURCE_DOT[source])} aria-hidden="true" />
-      {SOURCE_LABEL[source]}
-    </span>
   );
 }

@@ -196,18 +196,19 @@ export async function processOutbox(
   return { claimed: pending.length, sent, failed, properties: byProperty.size };
 }
 
-interface ConnectionRef {
+export interface ConnectionRef {
   property_id: string;
   channex_property_id: string;
+  status: string;
 }
 
-async function loadConnection(
+export async function loadConnection(
   client: ServiceClient,
   propertyId: string,
 ): Promise<ConnectionRef | null> {
   const { data } = await client
     .from("channex_connections")
-    .select("property_id, channex_property_id")
+    .select("property_id, channex_property_id, status")
     .eq("property_id", propertyId)
     .maybeSingle();
   return data ?? null;
@@ -234,14 +235,14 @@ async function pushPlan(
 }
 
 /** A 200 with warnings means values were rejected — do not treat it as delivered. */
-function assertNoBlockingWarnings(res: ChannexTaskResponse): void {
+export function assertNoBlockingWarnings(res: ChannexTaskResponse): void {
   const warnings = res?.meta?.warnings;
   if (Array.isArray(warnings) && warnings.length > 0) {
     throw new ChannexError(422, "validation_warning", "Channex rejected some ARI values", warnings);
   }
 }
 
-async function buildAvailabilityValues(
+export async function buildAvailabilityValues(
   client: ServiceClient,
   conn: ConnectionRef,
   span: CoalescedSpan,
@@ -300,7 +301,7 @@ async function buildAvailabilityValues(
   return values;
 }
 
-async function buildRestrictionValues(
+export async function buildRestrictionValues(
   client: ServiceClient,
   conn: ConnectionRef,
   span: CoalescedSpan,

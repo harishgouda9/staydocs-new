@@ -2,30 +2,10 @@
 
 import Link from "next/link";
 import { AlertTriangle, CloudOff } from "lucide-react";
+import { SourceBadge } from "@/components/bookings/SourceBadge";
 import type { ActiveBooking } from "@/lib/bookings";
-import type { BookingSource, BookingStatus } from "@/lib/database.types";
+import type { BookingStatus } from "@/lib/database.types";
 import { cn, formatDateIN, formatINR, nightsBetween } from "@/lib/utils";
-
-/** Source dot color (Tailwind token, never a raw hex). */
-const SOURCE_DOT: Record<BookingSource, string> = {
-  walk_in: "bg-ch-manual",
-  call: "bg-ch-manual",
-  direct: "bg-ch-direct",
-  airbnb: "bg-ch-airbnb",
-  booking: "bg-ch-booking",
-  agoda: "bg-ch-agoda",
-  mmt: "bg-ch-mmt",
-};
-
-const SOURCE_LABEL: Record<BookingSource, string> = {
-  walk_in: "Walk-in",
-  call: "Call",
-  direct: "Direct",
-  airbnb: "Airbnb",
-  booking: "Booking.com",
-  agoda: "Agoda",
-  mmt: "MakeMyTrip",
-};
 
 /** Status pill (04-UIUX-BRIEF §9 — confirmed sage, pending amber, cancelled brick). */
 const STATUS_PILL: Record<BookingStatus, { wrap: string; dot: string; label: string }> = {
@@ -66,15 +46,13 @@ export function BookingCard({ booking }: { booking: ActiveBooking }) {
         </span>
       </div>
 
-      {/* Row 2: room + source dot */}
-      <div className="mt-1 flex items-center gap-1.5">
-        <span
-          className={cn("h-2 w-2 shrink-0 rounded-full", SOURCE_DOT[booking.source])}
-          aria-hidden="true"
-        />
-        <p className="text-[13px] text-ink-2">
-          {booking.room_name} · {SOURCE_LABEL[booking.source]}
-        </p>
+      {/* Row 2: room + highlighted source */}
+      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <p className="min-w-0 truncate text-[13px] text-ink-2">{booking.room_name}</p>
+        <span className="text-[13px] text-ink-3" aria-hidden="true">
+          ·
+        </span>
+        <SourceBadge source={booking.source} size="sm" />
       </div>
 
       {/* Row 3: dates + nights */}
