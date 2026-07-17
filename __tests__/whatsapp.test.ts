@@ -21,6 +21,7 @@ const TODAY = "2026-06-06";
 function bk(over: Partial<SummaryBooking> = {}): SummaryBooking {
   return {
     guest_name: "Ravi Kumar",
+    guest_phone: "+919876543210",
     total_guests: 2,
     room_name: "Garden",
     check_in: TODAY,
@@ -32,10 +33,20 @@ function bk(over: Partial<SummaryBooking> = {}): SummaryBooking {
 }
 
 describe("booking line — the exact per-booking format (02-TRD §5)", () => {
-  it("renders guest, guests, room, in/out, paid/pending", () => {
+  it("renders guest, phone, guests, room, in/out, paid/pending", () => {
     expect(bookingLine(bk())).toBe(
+      "• Ravi Kumar — +91 98765 43210 — 2 guests — Room Garden — In 6 Jun / Out 9 Jun — Paid ₹2,000 / Pending ₹3,400",
+    );
+  });
+
+  it("omits the phone segment when there's none", () => {
+    expect(bookingLine(bk({ guest_phone: null }))).toBe(
       "• Ravi Kumar — 2 guests — Room Garden — In 6 Jun / Out 9 Jun — Paid ₹2,000 / Pending ₹3,400",
     );
+  });
+
+  it("passes through a phone that isn't strict Indian E.164 as typed", () => {
+    expect(bookingLine(bk({ guest_phone: "0044 7700 900123" }))).toContain("— 0044 7700 900123 —");
   });
 
   it("appends breakfast only when included", () => {
@@ -71,18 +82,23 @@ describe("header + body", () => {
     expect(departures.map((b) => b.guest_name)).toEqual(["Meera"]);
   });
 
-  it("builds header + a block per arrival then departure", () => {
+  it("builds header + a bullet entry per arrival then departure, space-joined", () => {
     const arrival = bk({ guest_name: "Ravi Kumar", check_in: TODAY, check_out: "2026-06-09" });
     const departure = bk({ guest_name: "Meera Nair", check_in: "2026-06-02", check_out: TODAY });
     const body = buildSummaryBody([arrival, departure], TODAY);
-    const lines = body.split("\n");
-    expect(lines[0]).toBe("1 check-in · 1 check-out today");
-    expect(lines[1]).toContain("Ravi Kumar");
-    expect(lines[2]).toContain("Meera Nair");
+    expect(body.startsWith("1 check-in · 1 check-out today. ")).toBe(true);
+    expect(body.indexOf("Ravi Kumar")).toBeLessThan(body.indexOf("Meera Nair"));
   });
 
   it("a quiet day still produces a friendly body", () => {
-    expect(buildSummaryBody([], TODAY)).toBe("0 check-ins · 0 check-outs today\nNo arrivals or departures today.");
+    expect(buildSummaryBody([], TODAY)).toBe("0 check-ins · 0 check-outs today. No arrivals or departures today.");
+  });
+
+  it("never contains newline/tab characters — WhatsApp Cloud API rejects them in a template parameter value", () => {
+    const arrival = bk({ guest_name: "Ravi Kumar", check_in: TODAY, check_out: "2026-06-09" });
+    const departure = bk({ guest_name: "Meera Nair", check_in: "2026-06-02", check_out: TODAY });
+    expect(buildSummaryBody([arrival, departure], TODAY)).not.toMatch(/[\n\t]/);
+    expect(buildSummaryBody([], TODAY)).not.toMatch(/[\n\t]/);
   });
 });
 

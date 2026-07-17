@@ -8,6 +8,7 @@ const TODAY = "2026-06-06";
 
 const arrival: SummaryBooking = {
   guest_name: "Ravi Kumar",
+  guest_phone: "+919876543210",
   total_guests: 2,
   room_name: "Garden",
   check_in: TODAY,

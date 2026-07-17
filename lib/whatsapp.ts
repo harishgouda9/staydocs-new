@@ -42,10 +42,12 @@ export interface WaRecipient {
 
 /**
  * The booking facts a summary line needs. Structurally satisfied by an
- * `ActiveBooking` plus its room name — no guest phone/email reaches the body.
+ * `ActiveBooking` plus its room name. Guest phone is included so staff can call
+ * the guest directly; guest email still never reaches the body.
  */
 export interface SummaryBooking {
   guest_name: string;
+  guest_phone: string | null;
   total_guests: number | null;
   room_name: string;
   check_in: string;
@@ -85,7 +87,7 @@ export function summaryHeader(checkIns: number, checkOuts: number): string {
 
 /**
  * One booking line:
- *   • {guest} — {n} guests — Room {room} — In {in} / Out {out} — Paid ₹{paid} / Pending ₹{pending}[ · Breakfast incl.]
+ *   • {guest}[ — {phone}] — {n} guests — Room {room} — In {in} / Out {out} — Paid ₹{paid} / Pending ₹{pending}[ · Breakfast incl.]
  */
 export function bookingLine(b: SummaryBooking): string {
   const guests = b.total_guests ?? 1;
@@ -94,26 +96,30 @@ export function bookingLine(b: SummaryBooking): string {
   const paid = b.paid_amount ?? 0;
   const pending = Math.max(0, total - paid);
   const breakfast = b.complimentary_breakfast ? " · Breakfast incl." : "";
+  const phone = b.guest_phone?.trim() ? ` — ${formatPhoneDisplay(b.guest_phone.trim())}` : "";
   return (
-    `• ${b.guest_name} — ${guests} ${guestWord} — Room ${b.room_name} — ` +
+    `• ${b.guest_name}${phone} — ${guests} ${guestWord} — Room ${b.room_name} — ` +
     `In ${formatDateIN(b.check_in)} / Out ${formatDateIN(b.check_out)} — ` +
     `Paid ₹${rupees(paid)} / Pending ₹${rupees(pending)}${breakfast}`
   );
 }
 
 /**
- * The full body ({{3}}): header line, then a block per arrival then per
- * departure. A quiet day still gets a friendly one-liner so the owner knows the
- * summary ran (they opted into a daily message).
+ * The full body ({{3}}): header sentence, then a bullet-prefixed entry per
+ * arrival then per departure, space-joined into ONE line — WhatsApp's Cloud API
+ * rejects newline/tab characters inside a template parameter value, so this must
+ * stay newline-free even though the static template around it isn't. A quiet day
+ * still gets a friendly one-liner so the owner knows the summary ran (they opted
+ * into a daily message).
  */
 export function buildSummaryBody(bookings: SummaryBooking[], today: string): string {
   const { arrivals, departures } = relevantBookings(bookings, today);
   const header = summaryHeader(arrivals.length, departures.length);
   if (arrivals.length === 0 && departures.length === 0) {
-    return `${header}\nNo arrivals or departures today.`;
+    return `${header}. No arrivals or departures today.`;
   }
   const lines = [...arrivals, ...departures].map(bookingLine);
-  return [header, ...lines].join("\n");
+  return `${header}. ${lines.join(" ")}`;
 }
 
 /** The three BSP variables for a property on a given day. */

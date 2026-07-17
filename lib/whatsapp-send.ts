@@ -267,7 +267,7 @@ async function safeLogFailure(
 // ── Data loading (impure) ───────────────────────────────────────────────────
 
 const SUMMARY_BOOKING_COLS =
-  "room_id,guest_name,total_guests,check_in,check_out,total_amount,paid_amount,complimentary_breakfast,status";
+  "room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,complimentary_breakfast,status";
 
 /**
  * Read everything the planner needs for `today`: enabled settings, their
@@ -303,6 +303,7 @@ export async function loadSummaryData(
   let bookingRows: {
     room_id: string;
     guest_name: string;
+    guest_phone: string | null;
     total_guests: number | null;
     check_in: string;
     check_out: string;
@@ -335,6 +336,7 @@ export async function loadSummaryData(
     const list = bookingsByProp.get(room.property_id) ?? [];
     list.push({
       guest_name: b.guest_name,
+      guest_phone: b.guest_phone,
       total_guests: b.total_guests,
       room_name: room.name,
       check_in: b.check_in,

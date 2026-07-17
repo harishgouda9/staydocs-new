@@ -66,6 +66,7 @@ function demoData(today: string): WhatsappData {
     recipients: [],
     bookings: bookings.map((b) => ({
       guest_name: b.guest_name,
+      guest_phone: b.guest_phone,
       total_guests: b.total_guests,
       room_name: b.room_name,
       check_in: b.check_in,
@@ -120,12 +121,13 @@ async function fetchWhatsappData(): Promise<WhatsappData> {
   if (roomIds.length > 0) {
     const { data } = await supabase
       .from("bookings")
-      .select("room_id,guest_name,total_guests,check_in,check_out,total_amount,paid_amount,complimentary_breakfast,status")
+      .select("room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,complimentary_breakfast,status")
       .in("room_id", roomIds)
       .neq("status", "cancelled")
       .or(`check_in.eq.${today},check_out.eq.${today}`);
     bookings = (data ?? []).map((b) => ({
       guest_name: b.guest_name,
+      guest_phone: b.guest_phone,
       total_guests: b.total_guests,
       room_name: roomById.get(b.room_id) ?? "—",
       check_in: b.check_in,

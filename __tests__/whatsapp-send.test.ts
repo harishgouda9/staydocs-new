@@ -46,6 +46,7 @@ describe("planSummaries — cron skips disabled/empty properties", () => {
   it("plans an enabled property with ≥1 active recipient", () => {
     const arrival: SummaryBooking = {
       guest_name: "Ravi",
+      guest_phone: "+919876543210",
       total_guests: 2,
       room_name: "Garden",
       check_in: TODAY,
