@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 
+const path = require("path");
+
 // Runtime caching (Workbox via next-pwa) — the offline READ side of F8 (02-TRD
 // §6B). The build output (app shell, JS/CSS, the /offline page) is precached
 // automatically; these rules cover what's fetched at runtime:
@@ -70,7 +72,12 @@ const runtimeCaching = [
 
 const withPWA = require("next-pwa")({
   dest: "public",
-  register: true,
+  // We register the worker OURSELVES (components/providers/ServiceWorkerManager),
+  // gated to the deployed production host. next-pwa's own auto-registration would
+  // register on ANY origin it builds on — including localhost via
+  // `next build && next start` — which then serves that build's stale hashed
+  // chunks and bricks `next dev` on the same origin ("Failed to load page").
+  register: false,
   skipWaiting: true,
   runtimeCaching,
   // When a navigation can't be served from network or cache, show the offline
@@ -107,8 +114,20 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  outputFileTracingRoot: path.join(__dirname),
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  async rewrites() {
+    // In development, always serve the committed self-healing worker at /sw.js.
+    // A stale worker from a past production build would otherwise persist (a 404
+    // at /sw.js makes the browser KEEP the old worker); dev-sw.js unregisters it
+    // and reloads with fresh chunks. beforeFiles wins over any leftover
+    // public/sw.js on disk. Production serves the real generated worker.
+    if (process.env.NODE_ENV === "development") {
+      return { beforeFiles: [{ source: "/sw.js", destination: "/dev-sw.js" }] };
+    }
+    return [];
   },
   webpack: (config) => {
     // Silence the benign "Critical dependency: require function..." warning from

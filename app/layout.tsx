@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { MonitoringInit } from "@/components/providers/MonitoringInit";
+import { ServiceWorkerManager } from "@/components/providers/ServiceWorkerManager";
 
 // Inter only — weights 400 / 500 / 600. Never 700, never italic (04-UIUX-BRIEF §3).
 const inter = Inter({
@@ -49,6 +50,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable}>
       <body>
+        <ServiceWorkerManager />
         <MonitoringInit />
         {children}
       </body>

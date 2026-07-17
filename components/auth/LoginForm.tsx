@@ -31,13 +31,22 @@ export function LoginForm() {
     setFormError(null);
     try {
       await signIn(values);
-      // Logged in: send to onboarding if there's no property yet, else Today.
-      const supabase = getBrowserClient();
-      const { data } = await supabase.from("properties").select("id").limit(1);
-      router.replace(data && data.length > 0 ? "/today" : "/onboarding");
     } catch (err) {
       setFormError(mapAuthError(err).friendly);
+      return;
     }
+    // Signed in. Route to onboarding only when we positively know there is no
+    // property yet — if this best-effort lookup fails, Today is the safe
+    // destination. A successful sign-in must never surface as a login error.
+    let target = "/today";
+    try {
+      const supabase = getBrowserClient();
+      const { data, error } = await supabase.from("properties").select("id").limit(1);
+      if (!error && (data?.length ?? 0) === 0) target = "/onboarding";
+    } catch {
+      // keep /today
+    }
+    router.replace(target);
   }
 
   function tryDemo() {

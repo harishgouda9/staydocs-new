@@ -9,7 +9,66 @@ const DEMO_COOKIE = "sd_demo";
 // /login and /signup are public; /onboarding needs auth (it writes the property).
 const PROTECTED_PREFIXES = ["/today", "/calendar", "/bookings", "/settings", "/onboarding"];
 
+// Only refresh the session over the network when the access token is this close
+// to expiring (or past it). Fresh tokens skip the Supabase round-trip entirely.
+const EXPIRY_MARGIN_MS = 60_000;
+
+/**
+ * Expiry (ms since epoch) of the Supabase access token, read locally from the
+ * sb-*-auth-token cookie — no network.
+ *   - null → no auth cookies at all (signed out)
+ *   - 0    → cookies exist but are unreadable (force the refresh path)
+ *   - else → the token's expires_at
+ * The cookie value is `base64-<base64url(JSON session)>`, possibly split across
+ * `.0`/`.1` chunk cookies. Only `expires_at` is needed, so a regex is enough —
+ * any parse hiccup falls back to a real getUser() refresh.
+ */
+function tokenExpiryMs(request: NextRequest): number | null {
+  const chunks = request.cookies
+    .getAll()
+    .filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  if (chunks.length === 0) return null;
+  try {
+    let raw = chunks.map((c) => c.value).join("");
+    if (raw.startsWith("base64-")) {
+      raw = atob(raw.slice("base64-".length).replace(/-/g, "+").replace(/_/g, "/"));
+    }
+    const match = raw.match(/"expires_at"\s*:\s*(\d+)/);
+    return match ? Number(match[1]) * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const isProtected = PROTECTED_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+  const isDemo = request.cookies.get(DEMO_COOKIE)?.value === "1";
+
+  const expiry = tokenExpiryMs(request);
+
+  // Signed out — no session to refresh, so decide locally with zero latency.
+  if (expiry === null) {
+    if (isProtected && !isDemo) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/login";
+      loginUrl.search = "";
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next({ request });
+  }
+
+  // Access token still fresh — skip the Supabase round-trip. This guard is UX
+  // only: data access is enforced by RLS + getUser() in server actions, and the
+  // client-settable demo cookie already bypasses it by design.
+  if (expiry - Date.now() > EXPIRY_MARGIN_MS) {
+    return NextResponse.next({ request });
+  }
+
+  // Token expired or about to — do the real refresh (rotates auth cookies).
   // Carries refreshed auth cookies back to the browser.
   let response = NextResponse.next({ request });
 
@@ -33,16 +92,10 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  // IMPORTANT: refreshes the session and revalidates the auth cookie.
+  // Refreshes the session and revalidates the auth cookie.
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const { pathname } = request.nextUrl;
-  const isProtected = PROTECTED_PREFIXES.some(
-    (p) => pathname === p || pathname.startsWith(`${p}/`),
-  );
-  const isDemo = request.cookies.get(DEMO_COOKIE)?.value === "1";
 
   if (isProtected && !user && !isDemo) {
     const loginUrl = request.nextUrl.clone();
