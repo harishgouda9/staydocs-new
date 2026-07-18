@@ -5,6 +5,69 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Channex CX4 — webhook ingestion + revisions + ack + switchover adoption (2026-07-18)
+
+> An OTA booking now lands on the StayDocs calendar seconds after the guest books:
+> Channex POSTs the global webhook, the route verifies the shared secret
+> (constant-time), answers 200 immediately, and the real work runs after the
+> response — pull the revision by id (webhooks arrive out of order; payloads are
+> never trusted), place it into the mapped room group, and write it through the
+> same Layer 2 + Layer 3 conflict discipline as a walk-in. A booking that cannot
+> fit is parked in `sync_conflicts` with a loud notification and an availability
+> push (0 for those nights) — the calendar is never corrupted. Every revision is
+> acked — success, adoption, conflict, or error-after-parking — and the
+> `channex_booking_revisions` PK makes any replayed delivery a re-acking no-op.
+
+### What changed
+- **`lib/channex/ingest.ts`** (new) — the contract + pure protocol layer: PURE
+  `normalizeRevision` (JSON:API or flat → stays; multi-room bookings become one
+  stay per room entry, keys `channex:{bookingId}` / `:N`), `mapOtaSource`,
+  `verifyWebhookSecret` (sha256 + timingSafeEqual), the webhook zod envelope,
+  and the `IngestStore` contract. **`lib/channex/ingest-run.ts`** (new) — the
+  `ingestBookingRevision` orchestrator and the `handleWebhookEvent` dispatcher.
+  All I/O behind the injectable `IngestStore` + `api` pair (the WhatsApp
+  SummarySink pattern) so the whole flow is unit-tested in memory. Writes use
+  the placement planner as the fresh Layer-2 re-check and
+  catch the exclusion violation (SQLSTATE 23P01) SPECIFICALLY — no blanket
+  catch-as-conflict (the iCal engine's older pattern is not copied). Modified
+  keeps the guest's current room when it still fits; a modify that can't fit
+  leaves the original untouched. Cancel is a status change, never a delete.
+- **Switchover adoption** — before inserting a stay with no `channex:` row, an
+  exact match (same property + source + check_in/check_out) still carrying that
+  OTA's iCal key (`booking:uid` …) is ADOPTED: key updated in place, room kept,
+  outcome `adopted`, no availability push (occupancy unchanged). A different
+  OTA's iCal booking is never adopted or disturbed.
+- **`lib/channex/ingest-store.ts`** (new) — `supabaseIngestStore` over the
+  service-role client (webhooks have no user session). Revision begin/finish
+  (PK dedupe via 23505), placement-world reads, adoption lookup, conflict rows
+  (`channel_id` null — deduped in code on property + uid + open), notifications
+  via the shared `createNotification`, `enqueueAri` + `processOutbox` kick.
+- **`app/api/channex/webhook/route.ts`** (new) — secret check → zod envelope →
+  200 fast, processing via Next 15 `after()`. 401 on bad secret, 400 on
+  malformed JSON, 200-and-drop when `CHANNEX_ENABLED` is off. Sentry warnings
+  carry ids only, never guest PII. `non_acked_booking` → Sentry warning +
+  re-run (replay re-acks); `sync_error` → owner notification; `ari` → dropped
+  when `CHANNEX_USER_ID` matches (echo prevention), logged otherwise;
+  unmapped-room/rate events run the normal ingest and park with the
+  "Booking needs a room group" alert.
+- **`__tests__/channex-ingest.test.ts`** (new, 17 tests) — replay dedupe,
+  adoption exactly-once + cross-OTA isolation, conflict parked + still acked +
+  availability-0 span, modify-that-can't-fit leaves the original untouched,
+  modify-that-fits pushes both spans, cancel frees the nights, secret
+  rejection, unmapped parking, dispatcher routing. The in-memory store mimics
+  the exclusion constraint with the same half-open overlap.
+
+### Gates
+- `npx tsc --noEmit` clean · `npm test` 388 pass / 1 skip (42 files; +17) ·
+  `npm run lint` clean · `npm run audit:tokens` clean · `npm run build` clean
+  (`/api/channex/webhook` registered as a dynamic route).
+- Staging gate (certification test 11) pending owner run: create/modify/cancel a
+  test booking in the Channex Booking CRS app → appears/updates/cancels on the
+  phone in seconds; conflict case → conflict card; every revision acked; an iCal
+  channel on another property still imports. Screenshot it.
+
+---
+
 ## Phase 11 — offline-first + performance + PWA + monitoring (2026-06-12)
 
 > The front desk keeps working with no connection. The last-known Today / Bookings /
