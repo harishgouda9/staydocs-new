@@ -12,6 +12,7 @@
  * tidy — exactly the demo store's semantics.
  */
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
+import { channexAfterOverrideWrite } from "@/lib/channex/write-hooks";
 import type { DayOverride, OverrideInput, OverrideResult } from "@/lib/bookings";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,6 +104,15 @@ export async function setDayOverrides(input: OverrideInput): Promise<OverrideRes
       .select(OVERRIDE_COLUMNS);
     if (error) return serverFailure();
     saved = (data ?? []) as OverrideRow[];
+  }
+
+  // CX5 delta detection: a block/unblock changes availability, a price change
+  // rides the restrictions endpoint (docs/09 CX5). A note-only save changes
+  // nothing Channex sees. Both writes above committed before this line.
+  const blockChanged = input.isBlocked !== undefined;
+  const priceChanged = input.priceOverride !== undefined;
+  if (blockChanged || priceChanged) {
+    await channexAfterOverrideWrite(input.roomId, dates, { blockChanged, priceChanged });
   }
 
   const overrides: DayOverride[] = saved.map((r) => ({

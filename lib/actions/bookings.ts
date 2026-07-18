@@ -25,6 +25,8 @@ import {
   type BookingInput,
 } from "@/lib/bookings";
 import { isExclusionViolation, isUniqueViolation } from "@/lib/availability";
+import { bookingEditDeltas } from "@/lib/channex/deltas";
+import { channexAfterBookingWrite } from "@/lib/channex/write-hooks";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
 import { bookingCapReached, currentUserIsPro } from "@/lib/pro";
 import { todayIST } from "@/lib/utils";
@@ -146,6 +148,12 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
     return serverFailure();
   }
 
+  // CX5 delta detection: the insert committed, so these nights are now taken —
+  // enqueue the ARI push (a failed insert above never reaches this line).
+  await channexAfterBookingWrite([
+    { roomId: data.roomId, checkIn: data.checkIn, checkOut: data.checkOut },
+  ]);
+
   return { ok: true, booking: toActiveBooking(inserted as BookingRow, room.name) };
 }
 
@@ -171,6 +179,14 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
     .eq("id", data.roomId)
     .maybeSingle();
   if (!room) return serverFailure("That room no longer exists.");
+
+  // The pre-edit stay — an edit frees the OLD nights too, so CX5 enqueues both
+  // spans (docs/09 CX5). Read before the update mutates the row.
+  const { data: before } = await supabase
+    .from("bookings")
+    .select("room_id,check_in,check_out")
+    .eq("id", input.id)
+    .maybeSingle();
 
   const blocker = await findServerConflict(supabase, data.roomId, data.checkIn, data.checkOut, input.id);
   if (blocker) return conflictResult(blocker);
@@ -200,6 +216,17 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
       return { ok: false, kind: "ConflictError", friendly: "That room was just booked for those dates." };
     }
     return serverFailure();
+  }
+
+  // CX5: enqueue the OLD span (freed) and the NEW span (taken) — a rejected
+  // update returned above, so a rolled-back edit enqueues nothing.
+  if (before) {
+    await channexAfterBookingWrite(
+      bookingEditDeltas(
+        { roomId: before.room_id, checkIn: before.check_in, checkOut: before.check_out },
+        { roomId: data.roomId, checkIn: data.checkIn, checkOut: data.checkOut },
+      ),
+    );
   }
 
   return { ok: true, booking: toActiveBooking(updated as BookingRow, room.name) };
@@ -258,6 +285,12 @@ export async function cancelBooking(id: string): Promise<BookingActionResult> {
     .single();
 
   if (error || !updated) return serverFailure("We couldn't cancel that booking. Please try again.");
+
+  // CX5: the cancelled nights are free again — push the recomputed availability.
+  await channexAfterBookingWrite([
+    { roomId: updated.room_id, checkIn: updated.check_in, checkOut: updated.check_out },
+  ]);
+
   const roomName = await fetchRoomName(supabase, updated.room_id);
   return { ok: true, booking: toActiveBooking(updated as BookingRow, roomName) };
 }

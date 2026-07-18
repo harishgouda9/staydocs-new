@@ -5,6 +5,73 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## Channex CX5 — outbound wiring: delta detection in the write paths + sweeper (2026-07-18)
+
+> Every availability-changing save now pushes to Channex as it happens — the
+> certification's "detects changes as they happen" requirement, living in the
+> real save paths. A booking create/edit/cancel, a block/unblock, a price
+> override, a room edit inside a synced category, and even an iCal-imported MMT
+> booking each enqueue a `channex_outbox` delta immediately after the
+> conflict-checked write commits, then kick `processOutbox` off the hot path via
+> `after()`. A rejected or rolled-back write never enqueues; N queued deltas
+> still coalesce into ≤ 2 Channex calls per property. The pg_cron sweeper
+> retries anything the immediate kick missed.
+
+### What changed
+- **`lib/channex/deltas.ts`** (new) — delta detection with PURE span math
+  (`nightSpan` = inclusive [check_in .. check_out−1]; `bookingEditDeltas`
+  returns the OLD and NEW spans, [] for a details-only patch) behind an
+  injectable `DeltaStore` (roomContext + enqueue). The real store resolves
+  room → property → live connection → containing LIVE room group on the
+  service-role client (`channex_outbox` is service-role-insert-only). Rooms
+  outside every live group and non-connected properties are skipped — the
+  availability Channex sees cannot have changed. `pushDeltasAndKick` is the
+  iCal executor's flag-gated, never-throwing enqueue+kick.
+- **`lib/channex/write-hooks.ts`** (new) — `channexAfterBookingWrite` /
+  `channexAfterOverrideWrite` / `channexAfterRoomWrite`: enqueue synchronously
+  after the commit, kick `processOutbox(propertyId)` inside `after()` so the
+  owner never waits on a Channex HTTP call. Best-effort by contract — a save
+  NEVER fails because of sync; a lost delta heals on the nightly full sync.
+- **Write paths wired** — `lib/actions/bookings.ts` create (post-insert),
+  update (pre-reads the old row; enqueues BOTH spans), cancel (frees the span);
+  `lib/actions/overrides.ts` block/unblock → `kind:'availability'`, price →
+  `kind:'restrictions'`, note-only saves skip; `lib/actions/rooms.ts`
+  updateRoom re-projects a synced room's category across the 500-day horizon
+  (membership itself changes via createRoomTypeGroup → immediate fullSync).
+- **`lib/ical/sync.ts`** — the CX5 additive hook (the one allowed iCal touch):
+  applied inserts/updates collect `BookingDelta`s (updates push old + new
+  spans) and `pushDeltasAndKick` runs after the success stamp — an MMT
+  calendar-link booking reaches Airbnb/Booking.com via Channex in seconds.
+- **`app/api/channex/process-outbox/route.ts`** (new) — Bearer `CRON_SECRET`
+  (same pattern as `/api/ical/sync-all`), 200-skip when `CHANNEX_ENABLED` off.
+  Default: drain due outbox rows across all properties. `?task=full-sync`:
+  nightly per-property 500-day resync, sequential (naturally staggered).
+  `?task=reconcile`: pull the unacked booking-revisions feed and re-run ingest
+  (replays dedupe + re-ack) — the docs/07 §3.5 lost-webhook net.
+- **`docs/CERTIFICATION-RUNBOOK.md`** (new) — all 14 certification tests
+  mapped to real UI actions + code paths (file:line), the pre-flight
+  questionnaire answers, and the pg_cron SQL (sweeper every minute; full sync
+  22:00 UTC / 03:30 IST; reconcile 22:20 UTC) — printed, NOT run.
+- **Tests** — `__tests__/channex-deltas.test.ts` (13: span math, both-spans,
+  non-Channex property enqueues nothing, ungrouped room skipped, 3 changes →
+  1 coalesced call, override kinds, room horizon) and
+  `__tests__/channex-outbound-wiring.test.ts` (7: REAL actions over a scripted
+  Supabase stub — create fires the hook; Layer-2 conflict and a Layer-3
+  exclusion rollback fire nothing; update passes BOTH spans; cancel frees its
+  span; the REAL `syncChannel` hands an imported stay to `pushDeltasAndKick`).
+
+### Gates
+- `npx tsc --noEmit` clean · `npm test` 408 pass / 1 skip (44 files; +20) ·
+  `npm run lint` clean · `npm run audit:tokens` clean · `npm run build` clean
+  (`/api/channex/process-outbox` registered).
+- Staging gates pending owner run: price change in the UI → restrictions call
+  in Channex staging logs ≤ ~5s; add a booking → availability drops on the
+  Channex dashboard; sync a test iCal event into a Channex-connected property →
+  availability push fires; kill the network mid-push → sweeper recovers.
+  4 green → book certification.
+
+---
+
 ## Channex CX4 — webhook ingestion + revisions + ack + switchover adoption (2026-07-18)
 
 > An OTA booking now lands on the StayDocs calendar seconds after the guest books:

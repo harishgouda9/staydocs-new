@@ -11,6 +11,7 @@
  * and `rooms` to the signed-in owner.
  */
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
+import { channexAfterRoomWrite } from "@/lib/channex/write-hooks";
 import { currentUserIsPro, roomCapReached, FREE_ROOM_LIMIT } from "@/lib/pro";
 import {
   normalizeRoomInput,
@@ -98,5 +99,12 @@ export async function updateRoom(input: RoomInput & { id: string }): Promise<Roo
     .single();
 
   if (error || !data) return serverFailure("We couldn't update that room. Please try again.");
+
+  // CX5: a room write inside a synced category re-projects its availability
+  // (no-op when the room is in no room group — a brand-new room never is, so
+  // createRoom needs no hook; membership itself changes via createRoomTypeGroup,
+  // which full-syncs immediately).
+  await channexAfterRoomWrite(input.id);
+
   return { ok: true, room: data as RoomRow };
 }

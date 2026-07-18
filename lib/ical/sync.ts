@@ -16,6 +16,7 @@
 import type { TypedSupabaseClient } from "@/lib/supabase";
 import type { Database, BookingSource } from "@/lib/database.types";
 import { isExclusionViolation } from "@/lib/availability";
+import { pushDeltasAndKick, type BookingDelta } from "@/lib/channex/deltas";
 import { createNotification } from "@/lib/notifications";
 import { parseRoomMapping, otaLabel } from "./channels";
 import { fetchAndParseFeed } from "./parse";
@@ -79,11 +80,17 @@ export async function syncChannel(
   let imported = 0;
   let updated = 0;
   const guestLabel = `${otaLabel(channel.channel_type)} booking`;
+  // CX5 cross-engine push: applied iCal changes alter availability too, so a
+  // Channex-connected property must project them to its instant-sync OTAs.
+  const ariDeltas: BookingDelta[] = [];
 
   for (const item of plan.inserts) {
     const placed = await insertImported(supabase, item, channel.channel_type, guestLabel);
     if (placed.outcome === "ok") {
       imported++;
+      if (item.roomId) {
+        ariDeltas.push({ roomId: item.roomId, checkIn: item.checkIn, checkOut: item.checkOut });
+      }
       // New OTA booking landed on the calendar — let the owner know (one per
       // booking, keyed on its id so dedupe never double-alerts on re-sync).
       if (ownerId && placed.bookingId) {
@@ -100,8 +107,16 @@ export async function syncChannel(
   }
   for (const item of plan.updates) {
     const ok = await updateImported(supabase, item);
-    if (ok === "ok") updated++;
-    else await captureConflict(supabase, channel, ownerId, item);
+    if (ok === "ok") {
+      updated++;
+      // Both spans: the OLD nights free up, the NEW nights are taken (same
+      // room — updateImported moves dates only).
+      const prev = existing.find((b) => b.id === item.existingBookingId);
+      if (prev) {
+        ariDeltas.push({ roomId: prev.room_id, checkIn: prev.check_in, checkOut: prev.check_out });
+        ariDeltas.push({ roomId: prev.room_id, checkIn: item.checkIn, checkOut: item.checkOut });
+      }
+    } else await captureConflict(supabase, channel, ownerId, item);
   }
   for (const item of plan.conflicts) {
     await captureConflict(supabase, channel, ownerId, item);
@@ -112,6 +127,11 @@ export async function syncChannel(
     .from("channels")
     .update({ last_synced_at: new Date().toISOString(), sync_error: null })
     .eq("id", channel.id);
+
+  // 6. CX5 (docs/09 CX5 step 2): an MMT booking that arrived by calendar link
+  // must reach Airbnb/Booking.com via Channex in seconds. No-op unless this
+  // property has an active Channex connection; never throws.
+  await pushDeltasAndKick(ariDeltas);
 
   return {
     channelId: channel.id,
