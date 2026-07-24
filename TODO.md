@@ -25,5 +25,5 @@
 - [x] Run `npm test`
 
 ## Step 6: Build + verification
-- [ ] Run `npm run build`
+- [x] Run `npm run build` — clean, warnings only (PWA disabled-in-dev notice + known Supabase/Edge-runtime notice), no compile errors. Verified 18 Jul 2026.
 - [x] Re-run `npm test`
