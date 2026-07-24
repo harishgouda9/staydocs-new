@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { SourceDot } from "./SourceDot";
+import { PropertyScopeNote } from "@/components/property/PropertyScopeNote";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { connectChannel, type ChannelActionResult } from "@/lib/actions/channels";
 import { OTA_META, OTA_TYPES, type ChannelMode, type OtaType } from "@/lib/ical/channels";
 import type { RoomLite } from "@/lib/hooks/useChannels";
@@ -35,6 +37,8 @@ export function ConnectChannelFlow({
   const [typeRooms, setTypeRooms] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The property this connection is for, latched when the sheet opened (docs/12 P3).
+  const capturedPropertyId = useCapturedPropertyId();
 
   function reset() {
     setOta(null);
@@ -58,7 +62,13 @@ export function ConnectChannelFlow({
     if (!ota) return;
     setPending(true);
     setError(null);
-    const result = await connectChannel({ channelType: ota, icalUrl: url.trim(), mode, roomIds });
+    const result = await connectChannel({
+      propertyId: capturedPropertyId as string,
+      channelType: ota,
+      icalUrl: url.trim(),
+      mode,
+      roomIds,
+    });
     setPending(false);
     if (!result.ok) {
       setError(result.friendly);
@@ -103,6 +113,8 @@ export function ConnectChannelFlow({
         </div>
       ) : (
         <div className="space-y-5 pt-1">
+          {/* Which property this calendar link will belong to (docs/12 P3). */}
+          <PropertyScopeNote propertyId={capturedPropertyId} verb="Connecting to" />
           {/* Where to find the link */}
           <div className="rounded-card bg-surface-muted p-4">
             <p className="text-[13px] font-medium text-ink">Find your {OTA_META[ota].label} calendar link</p>

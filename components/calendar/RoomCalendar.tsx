@@ -7,6 +7,7 @@ import { CalendarCell } from "@/components/calendar/CalendarCell";
 import { ActionPanel } from "@/components/calendar/ActionPanel";
 import { GuestDayCard } from "@/components/calendar/GuestDayCard";
 import { useHideFab } from "@/components/shell/FabVisibility";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { BookingQuickAddSheet } from "@/components/sheets/BookingQuickAddSheet";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useSetDayOverride } from "@/lib/hooks/useDayOverrides";
@@ -202,6 +203,8 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const selectedDates = useMemo(() => Array.from(selection).sort(), [selection]);
   const panelOpen = selectedDates.length > 0;
+  // The property this panel writes to, latched when it opened (docs/12 P3).
+  const capturedPropertyId = useCapturedPropertyId();
   useHideFab(panelOpen || guestPeek != null);
 
   const allBlocked = panelOpen && selectedDates.every((d) => blockedSet.has(d));
@@ -215,7 +218,7 @@ export function RoomCalendar({ roomId }: { roomId: string }) {
 
   const apply = (fields: { isBlocked?: boolean; priceOverride?: number | null; note?: string | null }) => {
     if (selectedDates.length === 0) return;
-    setOverride.mutate({ roomId, dates: selectedDates, ...fields });
+    setOverride.mutate({ propertyId: capturedPropertyId as string, roomId, dates: selectedDates, ...fields });
   };
 
   const onBook = () => {

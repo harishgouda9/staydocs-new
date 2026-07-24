@@ -12,10 +12,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { getInstantSyncState, type InstantSyncState } from "@/lib/actions/channex";
 import { isDemoMode } from "@/lib/demo-mode";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
+import { instantSyncKeys } from "./keys";
 
-export const instantSyncKeys = {
-  all: ["instant-sync"] as const,
-};
+export { instantSyncKeys } from "./keys";
 
 /** Demo fixture: Booking.com already on instant sync; Airbnb on a calendar link. */
 export function demoInstantSyncState(): InstantSyncState {
@@ -56,5 +56,9 @@ async function fetchInstantSync(): Promise<InstantSyncState> {
 }
 
 export function useInstantSync() {
-  return useQuery({ queryKey: instantSyncKeys.all, queryFn: fetchInstantSync });
+  const propertyId = useActivePropertyId();
+  return useQuery({
+    queryKey: instantSyncKeys.forProperty(propertyId),
+    queryFn: fetchInstantSync,
+  });
 }

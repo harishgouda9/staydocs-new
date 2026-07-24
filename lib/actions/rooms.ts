@@ -11,6 +11,7 @@
  * and `rooms` to the signed-in owner.
  */
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
+import { assertPropertyScope } from "@/lib/property-guard";
 import { channexAfterRoomWrite } from "@/lib/channex/write-hooks";
 import { propertyTier, roomCapReached, TIER_LIMITS } from "@/lib/tiers";
 import {
@@ -30,8 +31,8 @@ function serverFailure(friendly = "We couldn't save that room. Please try again.
   return { ok: false, kind: "ServerError", friendly };
 }
 
-/** Add a room to the owner's property. Free plan: up to FREE_ROOM_LIMIT rooms. */
-export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
+/** Add a room to a SPECIFIC property. Free plan: up to the free room cap. */
+export async function createRoom(propertyId: string, input: RoomInput): Promise<RoomActionResult> {
   const user = await getCurrentUser();
   if (!user) return authFailure();
 
@@ -40,22 +41,18 @@ export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
 
   const supabase = await getServerClient();
 
-  // The owner's property (RLS returns only their own). Ordered by created_at
-  // so an owner with more than one property deterministically gets the first.
-  const { data: property } = await supabase
-    .from("properties")
-    .select("id")
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (!property) return serverFailure("Finish setting up your property first.");
+  // LAYER 2 (docs/12 P3): the room lands on the property the screen declared —
+  // no more "the owner's first property", which silently added rooms to the wrong
+  // one the moment a second property existed.
+  const scope = await assertPropertyScope(supabase, { propertyId });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
 
   // Per-property room cap (F9) — count this property's rooms, then gate the +1.
-  const tier = await propertyTier(supabase, property.id);
+  const tier = await propertyTier(supabase, propertyId);
   const { count } = await supabase
     .from("rooms")
     .select("id", { count: "exact", head: true })
-    .eq("property_id", property.id);
+    .eq("property_id", propertyId);
   if (roomCapReached(count ?? 0, 1, tier)) {
     return {
       ok: false,
@@ -67,7 +64,7 @@ export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
   const { data, error } = await supabase
     .from("rooms")
     .insert({
-      property_id: property.id,
+      property_id: propertyId,
       name: checked.value.name,
       capacity: checked.value.capacity,
       default_price: checked.value.defaultPrice,
@@ -80,7 +77,10 @@ export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
 }
 
 /** Edit a room's name, capacity, or usual price. RLS restricts to the owner's rooms. */
-export async function updateRoom(input: RoomInput & { id: string }): Promise<RoomActionResult> {
+export async function updateRoom(
+  propertyId: string,
+  input: RoomInput & { id: string },
+): Promise<RoomActionResult> {
   const user = await getCurrentUser();
   if (!user) return authFailure();
 
@@ -88,6 +88,11 @@ export async function updateRoom(input: RoomInput & { id: string }): Promise<Roo
   if (!checked.ok) return { ok: false, kind: "ServerError", friendly: checked.friendly };
 
   const supabase = await getServerClient();
+
+  // LAYER 2: only edit a room that belongs to the property in view.
+  const scope = await assertPropertyScope(supabase, { propertyId, roomId: input.id });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
+
   const { data, error } = await supabase
     .from("rooms")
     .update({

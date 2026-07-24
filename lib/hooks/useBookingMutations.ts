@@ -181,13 +181,13 @@ export function useMarkPaid() {
   return useMutation<ActiveBooking, Error, string, MarkPaidContext>({
     mutationFn: async (id) => {
       if (!isDemoMode() && isOffline()) {
-        await enqueue(id, { kind: "markPaid", id });
+        await enqueue(id, { kind: "markPaid", id, propertyId: propertyId as string });
         const patched = queryClient
           .getQueryData<AllBookingsData>(bookingKeys.lists(propertyId))
           ?.bookings.find((b) => b.id === id);
         if (patched) return patched;
       }
-      const result = isDemoMode() ? demoMarkPaid(id) : await markBalancePaid(id);
+      const result = isDemoMode() ? demoMarkPaid(id) : await markBalancePaid(propertyId as string, id);
       return unwrapBookingResult(result);
     },
     onMutate: async (id) => {
@@ -238,13 +238,13 @@ export function useCancelBooking() {
   return useMutation<ActiveBooking, Error, string, CancelContext>({
     mutationFn: async (id) => {
       if (!isDemoMode() && isOffline()) {
-        await enqueue(id, { kind: "cancel", id });
+        await enqueue(id, { kind: "cancel", id, propertyId: propertyId as string });
         const cancelled = queryClient
           .getQueryData<AllBookingsData>(bookingKeys.lists(propertyId))
           ?.bookings.find((b) => b.id === id);
         if (cancelled) return cancelled;
       }
-      const result = isDemoMode() ? demoCancel(id) : await cancelBooking(id);
+      const result = isDemoMode() ? demoCancel(id) : await cancelBooking(propertyId as string, id);
       return unwrapBookingResult(result);
     },
     onMutate: async (id) => {

@@ -12,6 +12,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { getBrowserClient } from "@/lib/supabase";
 import { isDemoMode } from "@/lib/demo-mode";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
+import { whatsappKeys } from "./keys";
 import { demoLoad } from "@/lib/demo-store";
 import { todayIST } from "@/lib/utils";
 import {
@@ -35,9 +37,7 @@ export interface WhatsappData {
   bookings: SummaryBooking[];
 }
 
-export const whatsappKeys = {
-  all: ["whatsapp"] as const,
-};
+export { whatsappKeys } from "./keys";
 
 const DEFAULT_SETTINGS: WaSettings = {
   enabled: false,
@@ -158,5 +158,9 @@ async function fetchWhatsappData(): Promise<WhatsappData> {
 }
 
 export function useWhatsappData() {
-  return useQuery({ queryKey: whatsappKeys.all, queryFn: fetchWhatsappData });
+  const propertyId = useActivePropertyId();
+  return useQuery({
+    queryKey: whatsappKeys.forProperty(propertyId),
+    queryFn: fetchWhatsappData,
+  });
 }

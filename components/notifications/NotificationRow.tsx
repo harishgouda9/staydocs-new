@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveProperty } from "@/components/providers/ActivePropertyProvider";
 import { metaFor, type NotificationRow as Row } from "@/lib/notifications";
 import { formatDateIN } from "@/lib/utils";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,12 @@ const TONE_CLASS: Record<string, string> = {
 export function NotificationRowItem({ row, onTap }: { row: Row; onTap: (id: string) => void }) {
   const meta = metaFor(row.type);
   const Icon = meta.icon;
+  const { properties } = useActiveProperty();
+  // Only worth naming the property when the owner has more than one.
+  const propertyPrefix =
+    properties.length > 1 && row.property_id
+      ? (properties.find((p) => p.id === row.property_id)?.name ?? null)
+      : null;
 
   return (
     <button
@@ -47,7 +54,15 @@ export function NotificationRowItem({ row, onTap }: { row: Row; onTap: (id: stri
           <span className="truncate text-[14px] font-medium text-ink">{row.title}</span>
           <span className="shrink-0 text-[12px] text-ink-3">{formatDateIN(row.created_at)}</span>
         </span>
-        {row.body && <span className="mt-0.5 block text-[13px] leading-snug text-ink-2">{row.body}</span>}
+        {row.body && (
+          <span className="mt-0.5 block text-[13px] leading-snug text-ink-2">
+            {/* With more than one property, say WHICH one this is about (docs/12 P3).
+                Account-level alerts (billing/renewals) carry no property and read
+                exactly as before. */}
+            {propertyPrefix && <span className="font-medium text-ink">{propertyPrefix}: </span>}
+            {row.body}
+          </span>
+        )}
       </span>
     </button>
   );

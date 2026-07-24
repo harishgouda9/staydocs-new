@@ -39,9 +39,9 @@ export function remapPayload(
     case "update":
       return { kind: "update", input: { ...payload.input, id: resolveId(payload.input.id, idMap) } };
     case "cancel":
-      return { kind: "cancel", id: resolveId(payload.id, idMap) };
+      return { kind: "cancel", id: resolveId(payload.id, idMap), propertyId: payload.propertyId };
     case "markPaid":
-      return { kind: "markPaid", id: resolveId(payload.id, idMap) };
+      return { kind: "markPaid", id: resolveId(payload.id, idMap), propertyId: payload.propertyId };
     case "create":
     case "block":
       return payload;
@@ -82,8 +82,8 @@ export function canRetry(item: OutboxItem): boolean {
 export interface ReplayRunners {
   create(input: Extract<OutboxPayload, { kind: "create" }>["input"]): Promise<BookingActionResult>;
   update(input: Extract<OutboxPayload, { kind: "update" }>["input"]): Promise<BookingActionResult>;
-  cancel(id: string): Promise<BookingActionResult>;
-  markPaid(id: string): Promise<BookingActionResult>;
+  cancel(propertyId: string, id: string): Promise<BookingActionResult>;
+  markPaid(propertyId: string, id: string): Promise<BookingActionResult>;
   block(input: Extract<OutboxPayload, { kind: "block" }>["input"]): Promise<OverrideResult>;
 }
 
@@ -117,9 +117,9 @@ async function runItem(item: OutboxItem, runners: ReplayRunners) {
     case "update":
       return runners.update(p.input);
     case "cancel":
-      return runners.cancel(p.id);
+      return runners.cancel(p.propertyId, p.id);
     case "markPaid":
-      return runners.markPaid(p.id);
+      return runners.markPaid(p.propertyId, p.id);
     case "block":
       return runners.block(p.input);
   }

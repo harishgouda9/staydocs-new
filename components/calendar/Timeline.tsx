@@ -6,6 +6,7 @@ import { ActionPanel } from "@/components/calendar/ActionPanel";
 import { TimelineGrid, type RoomBucket } from "@/components/calendar/TimelineGrid";
 import { BookingQuickAddSheet } from "@/components/sheets/BookingQuickAddSheet";
 import { useHideFab } from "@/components/shell/FabVisibility";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useSyncConflicts } from "@/lib/hooks/useSyncConflicts";
 import { useSetDayOverride } from "@/lib/hooks/useDayOverrides";
@@ -180,6 +181,8 @@ export function Timeline() {
   // ── Derived ActionPanel state for the selected room ──
   const selectedDates = useMemo(() => Array.from(selection).sort(), [selection]);
   const panelOpen = selectedDates.length > 0 && selectionRoom != null;
+  // The property this panel writes to, latched when it opened (docs/12 P3).
+  const capturedPropertyId = useCapturedPropertyId();
   useHideFab(panelOpen);
 
   const room = selectionRoom ? rooms.find((r) => r.id === selectionRoom) : undefined;
@@ -195,7 +198,12 @@ export function Timeline() {
 
   const apply = (fields: { isBlocked?: boolean; priceOverride?: number | null; note?: string | null }) => {
     if (!selectionRoom || selectedDates.length === 0) return;
-    setOverride.mutate({ roomId: selectionRoom, dates: selectedDates, ...fields });
+    setOverride.mutate({
+      propertyId: capturedPropertyId as string,
+      roomId: selectionRoom,
+      dates: selectedDates,
+      ...fields,
+    });
   };
 
   const onBook = () => {

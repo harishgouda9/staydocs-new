@@ -14,6 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { getCurrentUser, getServerClient, getServiceRoleClient } from "@/lib/supabase";
+import { assertPropertyScope } from "@/lib/property-guard";
 import { OTA_META, OTA_TYPES, buildRoomMapping, isOtaType, type ChannelMode } from "@/lib/ical/channels";
 import { syncChannel, type SyncResult } from "@/lib/ical/sync";
 import { propertyTier, icalChannelCapReached } from "@/lib/tiers";
@@ -26,6 +27,8 @@ export type ChannelActionResult =
   | { ok: false; friendly: string };
 
 const connectSchema = z.object({
+  /** Captured when the connect form opened (docs/12 P3 Layer 1). */
+  propertyId: z.string().min(1, "Reopen the form and try again."),
   channelType: z.enum(OTA_TYPES),
   icalUrl: z.string().trim().url("Paste the full calendar link (it should start with http)."),
   mode: z.enum(["room", "room_type"]),
@@ -48,15 +51,16 @@ export async function connectChannel(input: ConnectChannelInput): Promise<Channe
   const data = parsed.data;
 
   const supabase = await getServerClient();
+  const propertyId = data.propertyId;
 
-  // The owner's property (rooms chain up to it). RLS scopes this to the user.
-  const { data: rooms } = await supabase.from("rooms").select("id,property_id").in("id", data.roomIds);
-  if (!rooms || rooms.length !== data.roomIds.length) {
-    return { ok: false, friendly: "We couldn't find those rooms on your account." };
-  }
-  const propertyId = rooms[0].property_id;
-  if (rooms.some((r) => r.property_id !== propertyId)) {
-    return { ok: false, friendly: "Map this calendar to rooms in one property." };
+  // LAYER 2 + LAYER 3 (docs/12 P3): every mapped room must belong to the property
+  // this connection is FOR. The property is declared by the form, never inferred
+  // from the first room — inferring it is exactly how a calendar link ends up
+  // writing another property's bookings. The DB trigger in 0009 is the backstop;
+  // this check exists so the owner sees friendly copy instead of a raw error.
+  const scope = await assertPropertyScope(supabase, { propertyId, roomIds: data.roomIds });
+  if (!scope.ok) {
+    return { ok: false, friendly: "Map this calendar to rooms in this property." };
   }
 
   // Coexistence guard, direction 2 (docs/07 §4, 09 CX3): one method per OTA per

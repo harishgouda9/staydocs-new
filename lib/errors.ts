@@ -8,7 +8,8 @@ export type AppErrorKind =
   | "QuotaExceeded"
   | "AuthError"
   | "NetworkError"
-  | "ServerError";
+  | "ServerError"
+  | "ScopeError";
 
 export class AppError extends Error {
   readonly kind: AppErrorKind;
@@ -48,6 +49,18 @@ export class ServerError extends AppError {
     message?: string,
   ) {
     super("ServerError", friendly, message);
+  }
+}
+
+/**
+ * A write that referenced a row belonging to a DIFFERENT property than the one it
+ * declared (docs/12 P3). Multi-property's real risk isn't double-booking — the
+ * exclusion constraint already makes that impossible — it's writing to the wrong
+ * property. This is what the Layer 2 guard returns.
+ */
+export class ScopeError extends AppError {
+  constructor(friendly = "That belongs to a different property.", message?: string) {
+    super("ScopeError", friendly, message);
   }
 }
 

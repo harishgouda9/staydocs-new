@@ -8,6 +8,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { getBrowserClient } from "@/lib/supabase";
 import { isDemoMode } from "@/lib/demo-mode";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
+import { channelKeys } from "./keys";
 import type { Database } from "@/lib/database.types";
 
 export type ChannelRow = Database["public"]["Tables"]["channels"]["Row"];
@@ -35,20 +37,25 @@ export interface ChannelsData {
   conflicts: ConflictRow[];
 }
 
-export const channelKeys = {
-  all: ["channels"] as const,
-};
+export { channelKeys } from "./keys";
 
-async function fetchChannelsData(): Promise<ChannelsData> {
+async function fetchChannelsData(propertyId: string): Promise<ChannelsData> {
   if (isDemoMode()) return { demo: true, rooms: [], channels: [], conflicts: [] };
 
   const supabase = getBrowserClient();
+  // Every read is scoped to the property in view (docs/12 P3 Layer 1) — RLS limits
+  // rows to the owner, this narrows them to ONE of the owner's properties.
   const [roomsRes, channelsRes, conflictsRes] = await Promise.all([
-    supabase.from("rooms").select("id,name,ical_export_token").order("name"),
-    supabase.from("channels").select("*").order("created_at"),
+    supabase
+      .from("rooms")
+      .select("id,name,ical_export_token")
+      .eq("property_id", propertyId)
+      .order("name"),
+    supabase.from("channels").select("*").eq("property_id", propertyId).order("created_at"),
     supabase
       .from("sync_conflicts")
       .select("id,channel_id,room_id,incoming_uid,incoming_check_in,incoming_check_out,status")
+      .eq("property_id", propertyId)
       .eq("status", "open")
       .order("created_at", { ascending: false }),
   ]);
@@ -66,5 +73,11 @@ async function fetchChannelsData(): Promise<ChannelsData> {
 }
 
 export function useChannelsData() {
-  return useQuery({ queryKey: channelKeys.all, queryFn: fetchChannelsData });
+  const propertyId = useActivePropertyId();
+  const query = useQuery({
+    queryKey: channelKeys.forProperty(propertyId),
+    queryFn: () => fetchChannelsData(propertyId as string),
+    enabled: propertyId !== null,
+  });
+  return { ...query, isLoading: query.isLoading || propertyId === null };
 }

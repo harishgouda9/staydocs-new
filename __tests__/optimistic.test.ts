@@ -25,6 +25,7 @@ const baseData = (): BookingsData => ({
 });
 
 const input = (over?: Partial<BookingInput>): BookingInput => ({
+  propertyId: "p1",
   clientId: "client-1",
   roomId: "r1",
   guestName: "Asha",

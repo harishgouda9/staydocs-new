@@ -14,28 +14,32 @@ import {
   markAsRead,
   type NotificationRow,
 } from "@/lib/notifications";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
+import { notificationKeys } from "./keys";
 
-export const notificationKeys = {
-  all: ["notifications"] as const,
-  unread: ["notifications", "unread"] as const,
-  list: ["notifications", "list"] as const,
-};
+export { notificationKeys } from "./keys";
 
-/** Unread count for the bell dot. Polls every 60s (03-APP-FLOW NOTE). */
+/**
+ * Unread count for the bell dot. Polls every 60s (03-APP-FLOW NOTE). Scoped to the
+ * active property (docs/12 P3): rows carrying another property's id are excluded,
+ * while account-level rows (no property) count for every property.
+ */
 export function useUnreadCount() {
+  const propertyId = useActivePropertyId();
   return useQuery({
-    queryKey: notificationKeys.unread,
-    queryFn: getUnreadCount,
+    queryKey: notificationKeys.unread(propertyId),
+    queryFn: () => getUnreadCount(propertyId),
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 }
 
-/** Recent notifications for the drawer (newest first). */
+/** Recent notifications for the drawer (newest first), scoped to the property. */
 export function useNotificationsList(enabled: boolean) {
+  const propertyId = useActivePropertyId();
   return useQuery<NotificationRow[]>({
-    queryKey: notificationKeys.list,
-    queryFn: () => getRecent(30),
+    queryKey: notificationKeys.list(propertyId),
+    queryFn: () => getRecent(30, propertyId),
     enabled,
   });
 }

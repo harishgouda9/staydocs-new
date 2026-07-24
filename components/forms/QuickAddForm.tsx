@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { ConflictBanner } from "@/components/forms/ConflictBanner";
 import { UpgradeModal } from "@/components/billing/UpgradeModal";
+import { PropertyScopeNote } from "@/components/property/PropertyScopeNote";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { useBookingsData } from "@/lib/hooks/useBookingsData";
 import { useCreateBooking } from "@/lib/hooks/useBookingMutations";
 import { useOnlineStatus } from "@/lib/offline/online";
@@ -100,6 +102,8 @@ export function QuickAddForm({
 
   const flagged = (key: string) => lowConfidence?.includes(key) ?? false;
   const sourceOptions = allSources ? ALL_SOURCE_OPTIONS : SOURCE_OPTIONS;
+  // The property this save lands on, latched when the form opened (docs/12 P3).
+  const capturedPropertyId = useCapturedPropertyId();
 
   const {
     register,
@@ -111,6 +115,10 @@ export function QuickAddForm({
     resolver: zodResolver(bookingInputSchema),
     defaultValues: {
       clientId,
+      // LAYER 1 (docs/12 P3): the property is captured HERE, when the form opens,
+      // and travels with the save. Switching properties mid-flow cannot retarget
+      // this booking — the server re-proves the room belongs to it (Layer 2).
+      propertyId: capturedPropertyId ?? "",
       roomId: prefill?.roomId ?? "",
       guestName: prefill?.guestName ?? "",
       checkIn: prefill?.checkIn ?? today,
@@ -123,6 +131,12 @@ export function QuickAddForm({
       notes: prefill?.notes ?? "",
     },
   });
+
+  // The property list may still be loading when defaultValues are read, so adopt
+  // the captured id as soon as it resolves — the form must never submit "".
+  useEffect(() => {
+    if (capturedPropertyId) setValue("propertyId", capturedPropertyId);
+  }, [capturedPropertyId, setValue]);
 
   // Coerce to "" — a native date input can momentarily report undefined while the
   // picker is open; an undefined date must never reach the availability math.
@@ -243,6 +257,8 @@ export function QuickAddForm({
   return (
     <>
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
+      {/* Names the property this save lands on whenever there is more than one. */}
+      <PropertyScopeNote propertyId={capturedPropertyId} />
       <Input
         label="Guest name"
         placeholder="Who's staying"

@@ -49,8 +49,8 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       const runners: ReplayRunners = {
         create: (input) => createBooking(input),
         update: (input) => updateBooking(input),
-        cancel: (id) => cancelBooking(id),
-        markPaid: (id) => markBalancePaid(id),
+        cancel: (propertyId, id) => cancelBooking(propertyId, id),
+        markPaid: (propertyId, id) => markBalancePaid(propertyId, id),
         block: (input) => setDayOverrides(input),
       };
 

@@ -102,7 +102,7 @@ describe("RoomCalendar — Book these dates", () => {
   });
 
   it("is disabled when the selection includes a blocked night", async () => {
-    demoSetOverrides({ roomId: "demo-room-sea", dates: [addDays(today, 21)], isBlocked: true });
+    demoSetOverrides({ propertyId: "p1", roomId: "demo-room-sea", dates: [addDays(today, 21)], isBlocked: true });
     const { container } = renderCalendar();
     drag(await cellOf(container, addDays(today, 20)), await cellOf(container, addDays(today, 22)));
 

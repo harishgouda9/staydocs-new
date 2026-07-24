@@ -27,8 +27,11 @@ export type OutboxStatus = "pending" | "syncing" | "conflict" | "failed";
 export type OutboxPayload =
   | { kind: "create"; input: BookingInput }
   | { kind: "update"; input: UpdateBookingInput }
-  | { kind: "cancel"; id: string }
-  | { kind: "markPaid"; id: string }
+  // cancel/markPaid carry only an id, so they must carry the property explicitly:
+  // a queued op replays LATER, possibly after the owner switched properties, and
+  // the server guard needs the property the op was made on (docs/12 P3).
+  | { kind: "cancel"; id: string; propertyId: string }
+  | { kind: "markPaid"; id: string; propertyId: string }
   | { kind: "block"; input: OverrideInput };
 
 /** One queued mutation. `id` is the outbox row id; `clientId` links to the optimistic booking row. */

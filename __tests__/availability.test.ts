@@ -91,6 +91,7 @@ describe("getAvailableRooms — excludes booked rooms", () => {
 describe("bookingInputSchema — minimal walk-in", () => {
   it("accepts guest + room + dates + source only", () => {
     const parsed = bookingInputSchema.safeParse({
+      propertyId: "p1",
       roomId: UUID,
       guestName: "Asha",
       checkIn: "2026-06-12",
@@ -101,6 +102,7 @@ describe("bookingInputSchema — minimal walk-in", () => {
   });
   it("rejects check-out on or before check-in", () => {
     const parsed = bookingInputSchema.safeParse({
+      propertyId: "p1",
       roomId: UUID,
       guestName: "Asha",
       checkIn: "2026-06-14",

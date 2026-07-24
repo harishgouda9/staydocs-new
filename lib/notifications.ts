@@ -50,6 +50,8 @@ export interface NotificationRow {
   related_entity_type: string | null;
   read: boolean;
   created_at: string;
+  /** Null = account-level (billing/renewal); shown on every property. */
+  property_id?: string | null;
 }
 
 /** Input to `createNotification`. ownerId is the only required field besides type/title. */
@@ -60,13 +62,18 @@ export interface CreateNotificationInput {
   body?: string | null;
   relatedEntityId?: string | null;
   relatedEntityType?: string | null;
+  /**
+   * Which property this alert is about (docs/12 P3). Omit for account-level
+   * alerts (billing, renewals) — those surface on every property.
+   */
+  propertyId?: string | null;
 }
 
 /** Window during which a same-keyed notification is treated as a duplicate. */
 export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const SELECT_COLS =
-  "id,type,title,body,related_entity_id,related_entity_type,read,created_at";
+  "id,type,title,body,related_entity_id,related_entity_type,read,created_at,property_id";
 
 // ── PURE: per-type presentation ──────────────────────────────────────────────
 
@@ -199,6 +206,7 @@ export async function createNotification(
 
     const { error } = await client.from("notifications").insert({
       owner_id: input.ownerId,
+      property_id: input.propertyId ?? null,
       type: input.type,
       title: input.title,
       body: input.body ?? null,
@@ -214,13 +222,23 @@ export async function createNotification(
 
 // ── CLIENT reads (RLS-scoped + demo-aware) ────────────────────────────────────
 
+/**
+ * Rows for ONE property plus the account-level ones (docs/12 P3): a property's own
+ * alerts, and billing/renewal alerts that carry no property. Passing null (no
+ * active property yet) falls back to every row the owner can see.
+ */
+function scopeToProperty<T extends { or: (f: string) => T }>(query: T, propertyId: string | null): T {
+  return propertyId ? query.or(`property_id.eq.${propertyId},property_id.is.null`) : query;
+}
+
 /** Recent notifications, newest first. Demo reads the seed; real reads via RLS. */
-export async function getRecent(limit = 30): Promise<NotificationRow[]> {
+export async function getRecent(limit = 30, propertyId: string | null = null): Promise<NotificationRow[]> {
   if (isDemoMode()) return demoRecent(limit);
   try {
-    const { data, error } = await getBrowserClient()
-      .from("notifications")
-      .select(SELECT_COLS)
+    const { data, error } = await scopeToProperty(
+      getBrowserClient().from("notifications").select(SELECT_COLS),
+      propertyId,
+    )
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) return [];
@@ -231,13 +249,13 @@ export async function getRecent(limit = 30): Promise<NotificationRow[]> {
 }
 
 /** Count of unread notifications (drives the bell dot). Demo-aware; never throws. */
-export async function getUnreadCount(): Promise<number> {
+export async function getUnreadCount(propertyId: string | null = null): Promise<number> {
   if (isDemoMode()) return demoSeed().filter((n) => !n.read).length;
   try {
-    const { count, error } = await getBrowserClient()
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("read", false);
+    const { count, error } = await scopeToProperty(
+      getBrowserClient().from("notifications").select("id", { count: "exact", head: true }),
+      propertyId,
+    ).eq("read", false);
     if (error) return 0;
     return count ?? 0;
   } catch {

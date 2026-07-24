@@ -24,7 +24,7 @@ const demoBooking = (over: Partial<ActiveBooking>): ActiveBooking => ({
 
 describe("buildDemoImportInputs", () => {
   it("returns nothing when the account has no rooms", () => {
-    expect(buildDemoImportInputs([demoBooking({})], [])).toEqual([]);
+    expect(buildDemoImportInputs([demoBooking({})], [], "p1")).toEqual([]);
   });
 
   it("maps demo rooms onto the real rooms by first-seen order and carries fields", () => {
@@ -35,7 +35,7 @@ describe("buildDemoImportInputs", () => {
     // Real rooms are sorted by name: "Loft" < "Suite".
     const real = [room("r-suite", "Suite"), room("r-loft", "Loft")];
 
-    const inputs = buildDemoImportInputs(demo, real);
+    const inputs = buildDemoImportInputs(demo, real, "p1");
     expect(inputs).toHaveLength(2);
     // first demo room -> first sorted real room (Loft), second -> Suite
     expect(inputs[0].roomId).toBe("r-loft");
@@ -52,7 +52,7 @@ describe("buildDemoImportInputs", () => {
       demoBooking({ id: "c", room_id: "demo-3" }),
     ];
     const real = [room("only", "Only Room")];
-    const inputs = buildDemoImportInputs(demo, real);
+    const inputs = buildDemoImportInputs(demo, real, "p1");
     expect(inputs.every((i) => i.roomId === "only")).toBe(true);
   });
 });

@@ -55,6 +55,12 @@ vi.mock("@/lib/ical/parse", () => ({
   ]),
 }));
 vi.mock("@/lib/notifications", () => ({ createNotification: vi.fn(async () => {}) }));
+// Scope is proven by its own suite (property-guard.test.ts); here it would only
+// add reads to the scripted client and obscure what these tests assert.
+vi.mock("@/lib/property-guard", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  assertPropertyScope: async () => ({ ok: true }),
+}));
 
 import { createBooking, updateBooking, cancelBooking } from "@/lib/actions/bookings";
 import { channexAfterBookingWrite } from "@/lib/channex/write-hooks";
@@ -65,6 +71,7 @@ const hookSpy = vi.mocked(channexAfterBookingWrite);
 const icalSpy = vi.mocked(pushDeltasAndKick);
 
 const input = {
+  propertyId: "p1",
   roomId: "r1",
   guestName: "Guest",
   checkIn: "2026-08-10",
@@ -150,7 +157,7 @@ describe("booking actions call the CX5 hook only on a committed write", () => {
       { data: insertedRow }, // the cancel update returns the row
       { data: { name: "Room 1" } }, // fetchRoomName
     ];
-    const res = await cancelBooking("b1");
+    const res = await cancelBooking("p1", "b1");
     expect(res.ok).toBe(true);
     expect(hookSpy).toHaveBeenCalledExactlyOnceWith([
       { roomId: "r1", checkIn: "2026-08-10", checkOut: "2026-08-12" },
@@ -174,6 +181,7 @@ describe("iCal executor hands applied imports to the Channex cross-engine push",
 
   it("an imported booking's span reaches pushDeltasAndKick (the store then decides Channex-connected or not)", async () => {
     h.state.script = [
+      { data: [{ id: "r1", property_id: "p1" }] }, // Layer 3: mapped rooms are in this property
       { data: [] }, // existing bookings in mapped rooms
       { data: { owner_id: "owner-1" } }, // fetchOwnerId
       { data: { id: "b-new" } }, // insertImported

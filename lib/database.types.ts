@@ -229,6 +229,8 @@ export interface Database {
         Row: {
           id: string;
           owner_id: string;
+          /** Null = account-level (billing/renewal) — shows on every property. */
+          property_id: string | null;
           type: string;
           title: string;
           body: string | null;
@@ -240,6 +242,7 @@ export interface Database {
         Insert: {
           id?: string;
           owner_id: string;
+          property_id?: string | null;
           type: string;
           title: string;
           body?: string | null;

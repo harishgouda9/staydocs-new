@@ -17,6 +17,7 @@ import type { BookingInput } from "@/lib/bookings";
 const today = todayIST();
 
 const mk = (over: Partial<BookingInput>): BookingInput => ({
+  propertyId: "demo-property",
   roomId: "demo-room-sea",
   guestName: "Test Guest",
   checkIn: today,
@@ -110,6 +111,7 @@ describe("edit re-runs the conflict path, excluding the booking itself (B2 edit)
     const seed = seedStore(today);
     const ravi = seed.bookings.find((b) => b.guest_name === "Ravi Kumar")!;
     const result = evaluateDemoUpdate(seed, {
+      propertyId: "demo-property",
       id: ravi.id,
       roomId: "demo-room-sea",
       guestName: ravi.guest_name,
@@ -127,6 +129,7 @@ describe("edit re-runs the conflict path, excluding the booking itself (B2 edit)
   it("allows an edit into a free slot and persists it", () => {
     const ravi = demoLoadAll().bookings.find((b) => b.guest_name === "Ravi Kumar")!;
     const result = demoUpdate({
+      propertyId: "demo-property",
       id: ravi.id,
       roomId: ravi.room_id,
       guestName: ravi.guest_name,
@@ -142,6 +145,7 @@ describe("edit re-runs the conflict path, excluding the booking itself (B2 edit)
   it("does not self-conflict when editing a booking on its own dates", () => {
     const anita = demoLoadAll().bookings.find((b) => b.guest_name === "Anita Desai")!;
     const result = demoUpdate({
+      propertyId: "demo-property",
       id: anita.id,
       roomId: anita.room_id,
       guestName: "Anita D",

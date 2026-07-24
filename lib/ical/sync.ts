@@ -16,6 +16,7 @@
 import type { TypedSupabaseClient } from "@/lib/supabase";
 import type { Database, BookingSource } from "@/lib/database.types";
 import { isExclusionViolation } from "@/lib/availability";
+import { roomsAllInProperty } from "@/lib/property-guard";
 import { pushDeltasAndKick, type BookingDelta } from "@/lib/channex/deltas";
 import { createNotification } from "@/lib/notifications";
 import { parseRoomMapping, otaLabel } from "./channels";
@@ -48,6 +49,21 @@ export async function syncChannel(
   if (!mapping || mapping.roomIds.length === 0) {
     await recordChannelError(supabase, channel.id, "This channel isn't mapped to a room yet.");
     return { ...base, error: "This channel isn't mapped to a room yet." };
+  }
+
+  // LAYER 3 (docs/12 P3): the mapping must STILL point only at rooms of this
+  // channel's own property — re-checked on EVERY run, not just at connect. A
+  // mapping that drifted (a hand-edited row, a restored backup) would otherwise
+  // import one property's bookings into another's rooms. Reject and flag it on the
+  // channel; never silently write to the wrong room.
+  const { data: mappedRooms } = await supabase
+    .from("rooms")
+    .select("id,property_id")
+    .in("id", mapping.roomIds);
+  if (!roomsAllInProperty(mappedRooms ?? [], mapping.roomIds, channel.property_id)) {
+    const msg = "This calendar is linked to rooms from another property. Reconnect it to fix the mapping.";
+    await recordChannelError(supabase, channel.id, msg);
+    return { ...base, error: msg };
   }
 
   // 1. Fetch + parse the OTA feed.
@@ -96,6 +112,7 @@ export async function syncChannel(
       if (ownerId && placed.bookingId) {
         await createNotification(supabase, {
           ownerId,
+          propertyId: channel.property_id,
           type: "booking_new",
           title: "New booking added",
           body: `A ${otaLabel(channel.channel_type)} booking (${item.checkIn} to ${item.checkOut}) was added to your calendar.`,
@@ -240,6 +257,7 @@ async function captureConflict(
   if (ownerId) {
     await createNotification(supabase, {
       ownerId,
+      propertyId: channel.property_id,
       type: "sync_error",
       title: "Sync conflict — resolve",
       body: `A ${otaLabel(channel.channel_type)} booking (${item.checkIn} to ${item.checkOut}) clashes with an existing booking. Choose which one stays.`,

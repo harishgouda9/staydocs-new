@@ -14,14 +14,11 @@ import { getBrowserClient } from "@/lib/supabase";
 import { isDemoMode } from "@/lib/demo-mode";
 import { demoLoadStats } from "@/lib/demo-store";
 import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
+import { statsKeys } from "./keys";
 import { computeStats, type PropertyStats, type StatsBooking, type StatsRange } from "@/lib/stats";
 import type { DayOverride, RoomRow } from "@/lib/bookings";
 
-export const statsKeys = {
-  all: ["stats"] as const,
-  range: (propertyId: string | null, start: string, end: string) =>
-    ["stats", propertyId, start, end] as const,
-};
+export { statsKeys } from "./keys";
 
 const STATS_COLUMNS = "room_id,check_in,check_out,total_amount,paid_amount,source,status";
 

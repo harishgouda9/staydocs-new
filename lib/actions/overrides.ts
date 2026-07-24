@@ -12,6 +12,7 @@
  * tidy — exactly the demo store's semantics.
  */
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
+import { assertPropertyScope } from "@/lib/property-guard";
 import { channexAfterOverrideWrite } from "@/lib/channex/write-hooks";
 import type { DayOverride, OverrideInput, OverrideResult } from "@/lib/bookings";
 
@@ -48,9 +49,14 @@ export async function setDayOverrides(input: OverrideInput): Promise<OverrideRes
 
   const supabase = await getServerClient();
 
-  // The room must chain up to a property the owner owns (RLS also enforces this).
-  const { data: room } = await supabase.from("rooms").select("id").eq("id", input.roomId).maybeSingle();
-  if (!room) return serverFailure("That room no longer exists.");
+  // LAYER 2 (docs/12 P3): the room must belong to the property the calendar panel
+  // captured when it opened — never inferred from the roomId. A mid-flow property
+  // switch therefore cannot block or re-price the wrong property's nights.
+  const scope = await assertPropertyScope(supabase, {
+    propertyId: input.propertyId,
+    roomId: input.roomId,
+  });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
 
   const { data: existingRows, error: readErr } = await supabase
     .from("day_overrides")

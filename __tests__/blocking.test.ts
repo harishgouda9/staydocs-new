@@ -62,7 +62,7 @@ describe("demo block — persists and feeds Quick Add availability", () => {
     );
     expect(before.map((r) => r.id)).toContain("demo-room-sea");
 
-    const res = demoSetOverrides({ roomId: "demo-room-sea", dates: [checkIn], isBlocked: true });
+    const res = demoSetOverrides({ propertyId: "p1", roomId: "demo-room-sea", dates: [checkIn], isBlocked: true });
     expect(res.ok).toBe(true);
 
     const data = demoLoad();
@@ -81,8 +81,8 @@ describe("demo block — persists and feeds Quick Add availability", () => {
   });
 
   it("unblocking removes the override and frees the room again", () => {
-    demoSetOverrides({ roomId: "demo-room-sea", dates: [checkIn], isBlocked: true });
-    demoSetOverrides({ roomId: "demo-room-sea", dates: [checkIn], isBlocked: false });
+    demoSetOverrides({ propertyId: "p1", roomId: "demo-room-sea", dates: [checkIn], isBlocked: true });
+    demoSetOverrides({ propertyId: "p1", roomId: "demo-room-sea", dates: [checkIn], isBlocked: false });
 
     const data = demoLoad();
     expect(data.overrides.some((o) => o.room_id === "demo-room-sea" && o.date === checkIn)).toBe(false);
@@ -98,7 +98,7 @@ describe("demo block — persists and feeds Quick Add availability", () => {
   });
 
   it("a price override persists without blocking the room", () => {
-    demoSetOverrides({ roomId: "demo-room-sea", dates: [checkIn], priceOverride: 3200 });
+    demoSetOverrides({ propertyId: "p1", roomId: "demo-room-sea", dates: [checkIn], priceOverride: 3200 });
     const data = demoLoad();
     const row = data.overrides.find((o) => o.room_id === "demo-room-sea" && o.date === checkIn);
     expect(row?.price_override).toBe(3200);
@@ -113,10 +113,10 @@ describe("applyDemoOverrides — pure multi-date upsert", () => {
   it("blocks several dates at once and drops fully-cleared rows", () => {
     const store = seedStore(today);
     const dates = [addDays(today, 30), addDays(today, 31)];
-    applyDemoOverrides(store, { roomId: "demo-room-sea", dates, isBlocked: true });
+    applyDemoOverrides(store, { propertyId: "demo-property", roomId: "demo-room-sea", dates, isBlocked: true });
     expect(store.overrides.filter((o) => dates.includes(o.date) && o.is_blocked)).toHaveLength(2);
 
-    applyDemoOverrides(store, { roomId: "demo-room-sea", dates, isBlocked: false });
+    applyDemoOverrides(store, { propertyId: "demo-property", roomId: "demo-room-sea", dates, isBlocked: false });
     expect(store.overrides.some((o) => dates.includes(o.date))).toBe(false);
   });
 });
@@ -130,7 +130,7 @@ describe("applyOverrideOptimistic — cache transform with rollback safety", () 
 
   it("adds a block without mutating the previous cache", () => {
     const prev = base();
-    const next = applyOverrideOptimistic(prev, { roomId: "room-a", dates: ["2026-06-20"], isBlocked: true });
+    const next = applyOverrideOptimistic(prev, { propertyId: "p1", roomId: "room-a", dates: ["2026-06-20"], isBlocked: true });
     expect(next.overrides.some((o) => o.date === "2026-06-20" && o.is_blocked)).toBe(true);
     expect(prev.overrides).toHaveLength(0); // untouched — rollback is safe
   });
@@ -140,7 +140,7 @@ describe("applyOverrideOptimistic — cache transform with rollback safety", () 
       ...base(),
       overrides: [{ id: "o1", room_id: "room-a", date: "2026-06-20", price_override: null, is_blocked: true, note: null }],
     };
-    const next = applyOverrideOptimistic(prev, { roomId: "room-a", dates: ["2026-06-20"], isBlocked: false });
+    const next = applyOverrideOptimistic(prev, { propertyId: "p1", roomId: "room-a", dates: ["2026-06-20"], isBlocked: false });
     expect(next.overrides).toHaveLength(0);
   });
 });

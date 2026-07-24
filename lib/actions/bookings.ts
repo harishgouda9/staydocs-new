@@ -29,6 +29,7 @@ import { bookingEditDeltas } from "@/lib/channex/deltas";
 import { channexAfterBookingWrite } from "@/lib/channex/write-hooks";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
 import { propertyTier, bookingCapReached } from "@/lib/tiers";
+import { assertPropertyScope } from "@/lib/property-guard";
 import { todayIST } from "@/lib/utils";
 
 const BOOKING_COLUMNS =
@@ -90,8 +91,18 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
     }
   }
 
+  // LAYER 2 (docs/12 P3): the room must belong to the property this write DECLARED
+  // — the one captured when the form opened. Checked before anything is written,
+  // so a mid-flow property switch (or a forged roomId) can never land a booking on
+  // the wrong property. The property is never inferred from the room.
+  const scope = await assertPropertyScope(supabase, {
+    propertyId: data.propertyId,
+    roomId: data.roomId,
+  });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
+
   // Confirm the room exists and is the owner's (RLS also enforces this), and grab
-  // its name for the returned row + its property for the per-property cap.
+  // its name for the returned row.
   const { data: room } = await supabase
     .from("rooms")
     .select("id,name,property_id")
@@ -102,7 +113,7 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
   // Free-plan booking cap (F9). Runs only for a genuinely new booking — the
   // idempotent-replay early return above already short-circuited a re-queued one,
   // so a replay never trips the cap. Paid plans are unlimited.
-  const capFailure = await checkBookingCap(supabase, room.property_id);
+  const capFailure = await checkBookingCap(supabase, data.propertyId);
   if (capFailure) return capFailure;
 
   // Layer 2 — re-check availability against the live, non-cancelled rows.
@@ -173,6 +184,16 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
   const data = parsed.data;
   const supabase = await getServerClient();
 
+  // LAYER 2 (docs/12 P3): the booking being edited AND the room it is moving to
+  // must BOTH belong to the declared property — an edit must never carry a
+  // booking across properties, and a stale form must never retarget one.
+  const scope = await assertPropertyScope(supabase, {
+    propertyId: data.propertyId,
+    roomId: data.roomId,
+    bookingId: input.id,
+  });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
+
   const { data: room } = await supabase
     .from("rooms")
     .select("id,name")
@@ -237,12 +258,16 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
  * null total means nothing is owed, so paid is left untouched. Mirrors
  * cancelBooking's shape — never throws, returns a serializable result.
  */
-export async function markBalancePaid(id: string): Promise<BookingActionResult> {
+export async function markBalancePaid(propertyId: string, id: string): Promise<BookingActionResult> {
   const user = await getCurrentUser();
   if (!user) return authFailure();
   if (!id) return serverFailure("Missing booking.");
 
   const supabase = await getServerClient();
+
+  // LAYER 2: the booking must belong to the property the screen was showing.
+  const scope = await assertPropertyScope(supabase, { propertyId, bookingId: id });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
 
   const { data: current } = await supabase
     .from("bookings")
@@ -271,12 +296,17 @@ export async function markBalancePaid(id: string): Promise<BookingActionResult> 
 }
 
 /** Cancel a booking — a status change, never a delete (F1). */
-export async function cancelBooking(id: string): Promise<BookingActionResult> {
+export async function cancelBooking(propertyId: string, id: string): Promise<BookingActionResult> {
   const user = await getCurrentUser();
   if (!user) return authFailure();
   if (!id) return serverFailure("Missing booking.");
 
   const supabase = await getServerClient();
+
+  // LAYER 2: only cancel a booking that belongs to the property in view.
+  const scope = await assertPropertyScope(supabase, { propertyId, bookingId: id });
+  if (!scope.ok) return { ok: false, kind: "ScopeError", friendly: scope.friendly };
+
   const { data: updated, error } = await supabase
     .from("bookings")
     .update({ status: "cancelled" })

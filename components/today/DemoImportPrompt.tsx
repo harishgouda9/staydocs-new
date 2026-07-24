@@ -11,6 +11,7 @@ import { bookingKeys } from "@/lib/hooks/keys";
 import { createBooking } from "@/lib/actions/bookings";
 import { resetDemoStore, userCreatedDemoBookings } from "@/lib/demo-store";
 import { buildDemoImportInputs } from "@/lib/demo-export";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
 import type { ActiveBooking } from "@/lib/bookings";
 
 /**
@@ -29,6 +30,8 @@ export function DemoImportPrompt() {
 
   const [pending, setPending] = useState<ActiveBooking[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Demo bookings import INTO the property the owner is on (docs/12 P3).
+  const propertyId = useActivePropertyId();
   const [done, setDone] = useState(false);
 
   // Read leftover demo bookings once, on the client.
@@ -48,7 +51,7 @@ export function DemoImportPrompt() {
   async function importAll() {
     if (!pending) return;
     setBusy(true);
-    const inputs = buildDemoImportInputs(pending, rooms);
+    const inputs = buildDemoImportInputs(pending, rooms, propertyId as string);
     let imported = 0;
     for (const input of inputs) {
       try {

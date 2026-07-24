@@ -15,6 +15,7 @@ import type { ActiveBooking, BookingActionResult, BookingInput, OverrideResult }
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
 const input = (over?: Partial<BookingInput>): BookingInput => ({
+  propertyId: "p1",
   clientId: "c1",
   roomId: "r1",
   guestName: "Asha",
@@ -91,21 +92,21 @@ describe("replay pure helpers", () => {
   it("remaps a booking id through the local→server map", () => {
     expect(resolveId("c1", { c1: "server-1" })).toBe("server-1");
     expect(resolveId("real-id", {})).toBe("real-id");
-    const remapped = remapPayload({ kind: "cancel", id: "c1" }, { c1: "server-1" });
-    expect(remapped).toEqual({ kind: "cancel", id: "server-1" });
+    const remapped = remapPayload({ propertyId: "p1", kind: "cancel", id: "c1" }, { c1: "server-1" });
+    expect(remapped).toEqual({ propertyId: "p1", kind: "cancel", id: "server-1" });
     // create/block payloads are left untouched.
-    expect(remapPayload({ kind: "block", input: { roomId: "r1", dates: [] } }, { c1: "x" })).toEqual({
+    expect(remapPayload({ kind: "block", input: { propertyId: "p1", roomId: "r1", dates: [] } }, { c1: "x" })).toEqual({
       kind: "block",
-      input: { roomId: "r1", dates: [] },
+      input: { propertyId: "p1", roomId: "r1", dates: [] },
     });
   });
 
   it("targets the right local id per kind", () => {
     expect(targetLocalId(createItem())).toBe("c1");
     expect(
-      targetLocalId(createItem({ payload: { kind: "cancel", id: "b9" } })),
+      targetLocalId(createItem({ payload: { propertyId: "p1", kind: "cancel", id: "b9" } })),
     ).toBe("b9");
-    expect(targetLocalId(createItem({ payload: { kind: "block", input: { roomId: "r", dates: [] } } }))).toBeNull();
+    expect(targetLocalId(createItem({ payload: { kind: "block", input: { propertyId: "p1", roomId: "r", dates: [] } } }))).toBeNull();
   });
 
   it("backs off exponentially and caps retries", () => {

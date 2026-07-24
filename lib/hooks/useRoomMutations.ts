@@ -11,13 +11,17 @@ import { createRoom, updateRoom } from "@/lib/actions/rooms";
 import { demoAddRoom, demoUpdateRoom } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/demo-mode";
 import { unwrapRoomResult, type RoomInput, type RoomRow } from "@/lib/bookings";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
 import { bookingKeys } from "./keys";
 
 export function useCreateRoom() {
   const queryClient = useQueryClient();
+  const propertyId = useActivePropertyId();
   return useMutation<RoomRow, Error, RoomInput>({
     mutationFn: async (input) =>
-      unwrapRoomResult(isDemoMode() ? demoAddRoom(input) : await createRoom(input)),
+      unwrapRoomResult(
+        isDemoMode() ? demoAddRoom(input) : await createRoom(propertyId as string, input),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
       queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });
@@ -27,9 +31,12 @@ export function useCreateRoom() {
 
 export function useUpdateRoom() {
   const queryClient = useQueryClient();
+  const propertyId = useActivePropertyId();
   return useMutation<RoomRow, Error, RoomInput & { id: string }>({
     mutationFn: async (input) =>
-      unwrapRoomResult(isDemoMode() ? demoUpdateRoom(input) : await updateRoom(input)),
+      unwrapRoomResult(
+        isDemoMode() ? demoUpdateRoom(input) : await updateRoom(propertyId as string, input),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
       queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });

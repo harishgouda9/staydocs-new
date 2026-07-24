@@ -13,7 +13,7 @@
  *
  * Demo mode resolves to the single demo property and never writes.
  */
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { setActiveProperty } from "@/lib/actions/properties";
 import { isDemoMode } from "@/lib/demo-mode";
@@ -95,4 +95,21 @@ export function useActiveProperty(): ActivePropertyValue {
  */
 export function useActivePropertyId(): string | null {
   return useActiveProperty().activePropertyId;
+}
+
+/**
+ * LAYER 1 (docs/12 P3): the property a FORM is writing to, latched the moment the
+ * form opened. Every write form uses this instead of the live active id, so that
+ * switching properties mid-flow cannot silently retarget a save that is already in
+ * progress — the write lands on the property the owner was looking at when they
+ * started. The server re-proves it (Layer 2).
+ *
+ * Latches the first NON-null value, so a form that mounts while the property list
+ * is still loading still captures a real id rather than freezing on null.
+ */
+export function useCapturedPropertyId(): string | null {
+  const active = useActivePropertyId();
+  const captured = useRef<string | null>(null);
+  if (captured.current === null && active !== null) captured.current = active;
+  return captured.current;
 }

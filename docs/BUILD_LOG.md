@@ -5,6 +5,81 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## P3 — Property-scope isolation guards (the three layers) (2026-07-23)
+
+> The exclusion constraint already makes cross-property double-bookings
+> impossible — rooms are property-scoped, so that risk never existed. What
+> multi-property actually introduced is the WRONG-PROPERTY WRITE: a booking saved
+> against property A that references a room of property B, a calendar link mapped
+> into another property's rooms, an override written through a form left open
+> while the owner switched. Three layers now guard that, mirroring the conflict
+> engine's philosophy — and every one of them sits AROUND the engine, never inside
+> it. `lib/availability.ts` and `no_double_booking` are untouched.
+
+### What changed
+- **Layer 2 — `lib/property-guard.ts`** (new). `assertPropertyScope(supabase, {
+  propertyId, roomId?, roomIds?, bookingId?, channelId? })` re-reads the referenced
+  rows and proves each chains up to that property, returning a typed `ScopeError`
+  (added to `lib/errors.ts`) rather than throwing. Fails closed: a row that cannot
+  be seen at all is as much a scope failure as one in the wrong property. EVERY
+  write action now takes an explicit `propertyId` and calls it BEFORE writing —
+  `createBooking`, `updateBooking`, `markBalancePaid(propertyId, id)`,
+  `cancelBooking(propertyId, id)`, `setDayOverrides`, `createRoom(propertyId, …)`,
+  `updateRoom(propertyId, …)`, `connectChannel`. No action infers the property
+  from a roomId any more — inference is the bug.
+- **Layer 1 — client scoping.** `lib/hooks/keys.ts` is now the single home for
+  every key family (bookings, channels, stats, notifications, instant-sync,
+  whatsapp), each property-scoped, with bare `*All` prefixes kept for invalidation.
+  A `PROPERTY_SCOPED_KEYS` registry exists purely so the sweep test can walk it.
+  `useChannels` / `useNotifications` / `useStats` now filter their reads by
+  property as well as key by it.
+- **Layer 1 — captured property.** `useCapturedPropertyId()` latches the property
+  when a form OPENS (first non-null, so it still works if the list is mid-load).
+  Quick add, the OCR review, booking edit, the calendar block/price panels and the
+  channel connect sheet all use it, and `PropertyScopeNote` renders
+  "Adding to: Sunrise Homestay" whenever the account holds more than one property.
+  `propertyId` is part of `bookingInputSchema` and `OverrideInput`, so it travels
+  with the offline queue too (`cancel`/`markPaid` payloads carry it explicitly).
+- **Layer 3 — `0009_property_scope.sql`** (new, print-only). A **trigger** enforces
+  that a channel's `room_mapping` only references rooms of the channel's own
+  property; `syncChannel` re-checks the same invariant on EVERY run and flags the
+  channel instead of importing (the feed is not even fetched); `connectChannel`
+  checks it too so the owner gets friendly copy on the happy path. Plus
+  `notifications.property_id` + per-property indexes on notifications,
+  whatsapp_recipients, whatsapp_log, sync_conflicts and channels.
+- **Notifications** are now raised with the property they concern, read as "this
+  property + account-level", and render a property-name prefix when the account
+  holds more than one.
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| A **trigger** for the channel-mapping invariant, not connect-time validation alone | Connect is one writer today, but sync, switchover and ingest all rewrite channel rows, and any future writer would silently bypass a code-only check. A trigger cannot drift. The action validates too, purely so the owner sees friendly copy instead of a raw constraint error |
+| Guard returns a typed result, never throws | Matches the result-not-throw contract every action already uses; a thrown error would be redacted by Next in prod |
+| Guard fails closed on an unreadable row | "I cannot prove this is yours" must be refused, not allowed |
+| `propertyId` is in the booking/override SCHEMA, not a side argument | It then travels automatically with the offline outbox and demo store; a side argument would have been forgotten on replay |
+| Forms latch the property on open | The switcher race is the realistic failure: the owner opens Quick add, switches, submits. The write must land where they started |
+| Booking cap still fails open | Unchanged from P1 and deliberate — a soft limit must not block a real guest |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npm run lint` — clean · `npm run audit:tokens` — clean · `npx vitest run` — 51 files, **467 passed / 1 skipped** (+19).
+- Channex write-hook tests re-run explicitly (`channex-outbound-wiring`, `channex-fullsync`) — 12/12, push pipeline unaffected.
+- SQL **not** run — printed to chat for the owner to paste.
+
+### Accepted gaps
+- The WhatsApp and Channex actions already take a `propertyId` and are RLS-scoped,
+  but do not yet call `assertPropertyScope`; their screens are rebuilt in **P4**.
+- `useInstantSync` / `useWhatsapp` are property-KEYED (so switching re-fetches) but
+  their server actions still resolve the owner's first property — also P4.
+- The 0009 trigger is not exercised by the test suite (no DB in vitest); it is
+  covered by the connect + sync tests at the code level and must be verified on the
+  branch DB when the migration is applied.
+
+### Next phase
+P4 — channels screen: instant-sync hero, calendar link demoted.
+
+---
+
 ## P2 — Property switcher + add a property (the top-bar flow) (2026-07-23)
 
 > The top bar's property name became a switcher. Tap it for "Your properties" —

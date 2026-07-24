@@ -37,6 +37,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const bookingInputSchema = z
   .object({
     clientId: z.string().uuid().optional(),
+    // The property this write is FOR — captured when the form opened (docs/12 P3
+    // Layer 1), so switching properties mid-flow cannot silently retarget the
+    // save. The server re-proves the room belongs to it (Layer 2); it is never
+    // inferred from roomId.
+    propertyId: z.string().min(1, "Reopen the form and try again."),
     // A non-empty id, not strictly a UUID: the room dropdown supplies real room
     // UUIDs when signed in but the demo store's ids ("demo-room-…") in demo mode.
     // Room ownership/existence is the server's authority (FK + RLS), so a stricter
@@ -164,6 +169,8 @@ export interface BookingsData {
  * a price). The calendar's ActionPanel sends the current selection here.
  */
 export interface OverrideInput {
+  /** Captured when the calendar panel opened (docs/12 P3 Layer 1). */
+  propertyId: string;
   roomId: string;
   dates: string[];
   /** Block (true) / unblock (false) the nights, or leave unchanged (undefined). */

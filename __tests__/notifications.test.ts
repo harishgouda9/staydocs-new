@@ -254,6 +254,7 @@ describe("demo limits — 30 bookings and 10 scans route to the upsell", () => {
   it("the 31st create returns QuotaExceeded (which the form turns into the upsell)", () => {
     const store = { rooms: seedStore().rooms, bookings: many(FREE_BOOKING_LIMIT), overrides: [] };
     const input: BookingInput = {
+      propertyId: "demo-property",
       roomId: "demo-room-sea",
       guestName: "One Too Many",
       checkIn: addDays(todayIST(), 500),
@@ -268,6 +269,7 @@ describe("demo limits — 30 bookings and 10 scans route to the upsell", () => {
   it("below the cap a create still succeeds", () => {
     const store = { rooms: seedStore().rooms, bookings: many(FREE_BOOKING_LIMIT - 1), overrides: [] };
     const input: BookingInput = {
+      propertyId: "demo-property",
       roomId: "demo-room-sea",
       guestName: "Still Room",
       checkIn: addDays(todayIST(), 500),

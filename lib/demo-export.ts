@@ -14,6 +14,8 @@ import type { ActiveBooking, BookingInput, RoomRow } from "@/lib/bookings";
 export function buildDemoImportInputs(
   demoBookings: readonly ActiveBooking[],
   realRooms: readonly RoomRow[],
+  /** The property the demo bookings are imported INTO (docs/12 P3). */
+  propertyId: string,
 ): BookingInput[] {
   if (realRooms.length === 0 || demoBookings.length === 0) return [];
 
@@ -30,6 +32,7 @@ export function buildDemoImportInputs(
   });
 
   return demoBookings.map((b) => ({
+    propertyId,
     roomId: roomMap.get(b.room_id) ?? sortedReal[0].id,
     guestName: b.guest_name,
     checkIn: b.check_in,
