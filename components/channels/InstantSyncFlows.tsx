@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { createRoomTypeGroup, switchOtaToChannex } from "@/lib/actions/channex";
 import type { RoomLite } from "@/lib/hooks/useChannels";
+import { SWITCH_BENEFIT } from "./instantSyncCopy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -208,6 +209,12 @@ export function SwitchToInstantConfirm({
         </span>
         <p className="mt-4 text-[17px] font-semibold text-ink">Switch to instant sync?</p>
         <p className="mt-1.5 text-[14px] text-ink-2">{message}</p>
+        {/* One line from the hero copy — the benefit that answers "why bother"
+            right at the moment of decision (docs/12 P4 step 4). */}
+        <p className="mt-3 flex items-start gap-2 text-left text-[13px] text-ink">
+          <Zap size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-sage" />
+          {SWITCH_BENEFIT}
+        </p>
         <p className="mt-2 text-[13px] text-ink-3">
           The calendar link stops pulling so bookings never arrive twice. Your existing bookings stay
           exactly where they are.

@@ -5,6 +5,64 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## P4 — Channels screen: instant sync hero, calendar link demoted (2026-07-24)
+
+> A pure UI reorder over components that already worked. Instant sync used to sit
+> BELOW the calendar link, which told owners the slow free method was the main
+> event. Now instant sync is the hero at the top of the screen and the calendar
+> link is a collapsed row underneath it. No sync logic moved: `lib/ical/*`,
+> `lib/availability.ts` and `no_double_booking` are untouched.
+
+### What changed
+- **`components/channels/instantSyncCopy.ts`** (new). One home for the screen's
+  copy — hero title/subtitle, the three benefit lines (each with its Lucide icon),
+  the two speed-strip lines, the calendar-link helper, and `upsellLine()`. The
+  upsell price is DERIVED from `PLAN_MATRIX.pro.monthly` via `rupees()` +
+  `formatINR()`, so a price change can't leave stale copy behind.
+- **`components/channels/InstantSyncHero.tsx`** (new). The hero card: `sage-bg`
+  fill, `rounded-card` (14), a 3px sage left-accent bar, title "Instant sync",
+  subtitle "Your rooms update on every site in seconds", three sage-icon benefit
+  rows at 14px/400, and the speed strip (sage dot "updates in seconds" vs ink-3 dot
+  "every 30 minutes to a few hours" — dots and text, no table). Then one of four
+  bodies: skeleton, retry card, the ink 48px "Turn on instant sync" CTA, the
+  amber-tint upsell footer, or the connected status chips.
+- **`components/channels/InstantSyncSection.tsx`** (refactored). The old section
+  shell, free-tier upsell card and connect card moved to the hero; what remains is
+  `InstantSyncConnected` — the per-site method chips, room groups, resync and turn
+  off, behaviour unchanged from CX3. It now renders exactly ONE property (the
+  active one) instead of mapping over every property on the account.
+- **`components/channels/CalendarLinkSection.tsx`** (new). The whole CS1
+  calendar-link UI, extracted and collapsed behind a plain row: "Calendar link" + a
+  sage-bg "Free" pill + a chevron. Expanded it shows the helper line, the connect
+  cards, the per-room export links — all unchanged — plus the free cap notice.
+- **`components/channels/ChannelsScreen.tsx`** — now a thin orchestrator: header,
+  flash, conflicts, hero, calendar section. All the iCal handlers moved into
+  `CalendarLinkSection` (the file was heading past the 500-line rule).
+- **`SwitchToInstantConfirm`** gained one benefit line reused verbatim from the
+  hero copy ("A walk-in here blocks the room everywhere in seconds").
+- **`__tests__/ChannelsScreen.test.tsx`** (new, 13 tests).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| The free/paid branch reads the **active property's** tier (`activeProperty.tier` from `listProperties`), not `state.limit` | Plans are per property (P1). `getInstantSyncState` still derives `limit` from the ACCOUNT tier, so an account holding one Pro property was hiding the upsell on its Free ones. This is the display gate only — the server keeps its own allowance check on connect |
+| `connected` is checked BEFORE `free` | A connection only exists on a paid property (the server caps it), and the demo fixture ships connected. Checking free first would have pitched at an owner who is already synced |
+| `useInstantSyncHero()` is exported and called by the screen too | With the feature flag off the hero renders nothing, and the calendar link becomes the ONLY way to sync — it must not start collapsed. React Query dedupes the second call, so it costs nothing |
+| Collapse state in `sessionStorage`, applied in an effect (not the `useState` initializer) | Reading storage during render differs between server and client and breaks hydration. The effect also re-runs on `defaultOpen`, because the hero resolves a beat after the section first renders |
+| `InstantSyncConnected` renders one property, not a list | Every other read on this screen is already property-scoped (P3); the section was the last account-wide view left on it |
+| Benefits + speed strip stay visible when connected | It is the hero; the pitch is the point of the phase, and demo mode must render it fully |
+| Accent bar is a 3px `<span>` inside `overflow-hidden rounded-card`, not `border-l` | Gives a crisp bar that follows the card's corner radius |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npm run lint` — clean · `npm run audit:tokens` — clean (no new hex) · `npx vitest run` — **52 files, 480 passed / 1 skipped** (+13) · `npm run build` — succeeds.
+- No SQL in this phase.
+
+### Next phase
+Owner gate on the phone: a Free property shows the hero with the upsell and an
+expandable calendar-link section; a Pro property shows "Turn on instant sync".
+
+---
+
 ## P3 — Property-scope isolation guards (the three layers) (2026-07-23)
 
 > The exclusion constraint already makes cross-property double-bookings
