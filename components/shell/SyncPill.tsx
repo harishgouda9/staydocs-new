@@ -79,7 +79,7 @@ export function SyncPill() {
       const n = typeof data.imported === "number" ? data.imported : 0;
 
       // New OTA bookings may have landed — refresh what Today/bell/channels show.
-      await queryClient.invalidateQueries({ queryKey: bookingKeys.active });
+      await queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
       queryClient.invalidateQueries({ queryKey: notificationKeys.all });
       queryClient.invalidateQueries({ queryKey: channelKeys.all });
 

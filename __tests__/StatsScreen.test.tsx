@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { StatsScreen } from "@/components/stats/StatsScreen";
 import { resetDemoStore } from "@/lib/demo-store";
 
@@ -20,7 +21,9 @@ function renderStats() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <StatsScreen />
+      <ActivePropertyProvider>
+        <StatsScreen />
+      </ActivePropertyProvider>
     </QueryClientProvider>,
   );
 }

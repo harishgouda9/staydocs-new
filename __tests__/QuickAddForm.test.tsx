@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { QuickAddForm } from "@/components/forms/QuickAddForm";
 import { demoLoadAll, resetDemoStore } from "@/lib/demo-store";
 import { addDays, todayIST } from "@/lib/utils";
@@ -17,7 +18,9 @@ function renderForm(props: Record<string, unknown> = {}) {
   const onSaved = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <QuickAddForm onSaved={onSaved} {...props} />
+      <ActivePropertyProvider>
+        <QuickAddForm onSaved={onSaved} {...props} />
+      </ActivePropertyProvider>
     </QueryClientProvider>,
   );
   return { onSaved };

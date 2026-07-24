@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { Timeline } from "@/components/calendar/Timeline";
 import { TimelineGrid } from "@/components/calendar/TimelineGrid";
 import { CalendarScreen } from "@/components/calendar/CalendarScreen";
@@ -23,7 +24,11 @@ const today = todayIST();
 
 function renderWithClient(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={qc}>
+      <ActivePropertyProvider>{ui}</ActivePropertyProvider>
+    </QueryClientProvider>,
+  );
 }
 
 function waitForCell(container: HTMLElement, room: string, date: string): Promise<HTMLElement> {

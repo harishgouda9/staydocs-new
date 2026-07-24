@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { RoomCalendar } from "@/components/calendar/RoomCalendar";
 import { demoLoad, demoSetOverrides, resetDemoStore } from "@/lib/demo-store";
 import { addDays, formatDateIN, todayIST } from "@/lib/utils";
@@ -22,7 +23,9 @@ function renderCalendar(roomId = "demo-room-sea") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <RoomCalendar roomId={roomId} />
+      <ActivePropertyProvider>
+        <RoomCalendar roomId={roomId} />
+      </ActivePropertyProvider>
     </QueryClientProvider>,
   );
 }

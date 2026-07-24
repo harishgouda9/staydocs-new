@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => ({
   logout: vi.fn(),
   exitDemo: vi.fn(),
   navigate: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock("@/lib/hooks/useProfile", () => ({
@@ -28,8 +29,41 @@ vi.mock("@/lib/hooks/useAccountActions", () => ({
     navigate: hoisted.navigate,
   }),
 }));
+// Switching property persists through a server action — stub it (the screen only
+// needs the local mirror to update before it pushes to the paywall).
+vi.mock("@/lib/actions/properties", () => ({
+  setActiveProperty: vi.fn(async () => ({ ok: true })),
+  listProperties: vi.fn(async () => ({
+    properties: [],
+    activePropertyId: null,
+    canAddProperty: false,
+  })),
+  createPropertyWithRooms: vi.fn(),
+}));
+// The per-property section links to the paywall.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: hoisted.push, replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/settings/profile",
+}));
+// Plans are per property (docs/12 P2) — the screen lists them with their own pills.
+vi.mock("@/lib/hooks/useProperties", () => ({
+  propertyKeys: { all: ["properties"] },
+  DEMO_PROPERTY_ID: "demo-property",
+  useProperties: () => ({
+    data: {
+      properties: [
+        { id: "p1", name: "Aira – The Beach House", location: "Anjuna", tier: "pro", roomCount: 6 },
+        { id: "p2", name: "Hilltop Cottage", location: "Chorla", tier: "free", roomCount: 3 },
+      ],
+      activePropertyId: "p1",
+      canAddProperty: true,
+    },
+    isLoading: false,
+  }),
+}));
 
 import { ProfileScreen } from "@/components/profile/ProfileScreen";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 
 const SIGNED_IN: ProfileData = {
   demo: false,
@@ -52,7 +86,9 @@ function renderScreen() {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <ProfileScreen />
+      <ActivePropertyProvider>
+        <ProfileScreen />
+      </ActivePropertyProvider>
     </QueryClientProvider>,
   );
 }
@@ -71,12 +107,22 @@ describe("ProfileScreen — signed in", () => {
     hoisted.profile = SIGNED_IN;
   });
 
-  it("shows the name, email, property and plan", () => {
+  it("shows the name, email, and every property with its own plan", async () => {
     renderScreen();
     expect(screen.getByText("Harish Gouda")).toBeInTheDocument();
     expect(screen.getByText("hari@example.com")).toBeInTheDocument();
-    expect(screen.getByText("Aira – The Beach House · Anjuna")).toBeInTheDocument();
+    // Plans are per property: each one is listed with its own pill.
+    expect(await screen.findByText("Aira – The Beach House")).toBeInTheDocument();
+    expect(screen.getByText("Hilltop Cottage")).toBeInTheDocument();
     expect(screen.getByText("Pro")).toBeInTheDocument();
+    expect(screen.getByText("Free")).toBeInTheDocument();
+  });
+
+  it("manage plan opens the paywall for the property tapped", async () => {
+    renderScreen();
+    const rows = await screen.findAllByRole("button", { name: /manage plan/i });
+    await userEvent.click(rows[1]); // the second property
+    expect(hoisted.push).toHaveBeenCalledWith("/paywall");
   });
 
   it("keeps Save disabled until the name changes", async () => {

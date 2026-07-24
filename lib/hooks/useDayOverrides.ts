@@ -16,6 +16,7 @@ import { AppError } from "@/lib/errors";
 import type { BookingsData, OverrideInput } from "@/lib/bookings";
 import { enqueue } from "@/lib/offline/outbox";
 import { isOffline } from "@/lib/offline/online";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
 import { bookingKeys } from "./keys";
 import { applyOverrideOptimistic, cryptoId } from "./optimistic";
 
@@ -26,6 +27,7 @@ interface MutationContext {
 /** Block/unblock or price the calendar selection, optimistically. */
 export function useSetDayOverride() {
   const queryClient = useQueryClient();
+  const propertyId = useActivePropertyId();
 
   return useMutation<void, Error, OverrideInput, MutationContext>({
     mutationFn: async (input) => {
@@ -38,21 +40,21 @@ export function useSetDayOverride() {
       if (!result.ok) throw new AppError(result.kind, result.friendly);
     },
     onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: bookingKeys.active });
-      const previous = queryClient.getQueryData<BookingsData>(bookingKeys.active);
+      await queryClient.cancelQueries({ queryKey: bookingKeys.activeAll });
+      const previous = queryClient.getQueryData<BookingsData>(bookingKeys.active(propertyId));
       if (previous) {
-        queryClient.setQueryData<BookingsData>(bookingKeys.active, applyOverrideOptimistic(previous, input));
+        queryClient.setQueryData<BookingsData>(bookingKeys.active(propertyId), applyOverrideOptimistic(previous, input));
       }
       return { previous };
     },
     onError: (_error, _input, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(bookingKeys.active, context.previous);
+        queryClient.setQueryData(bookingKeys.active(propertyId), context.previous);
       }
     },
     onSettled: () => {
       if (isOffline()) return; // reconcile on reconnect (offline queries are paused)
-      queryClient.invalidateQueries({ queryKey: bookingKeys.active });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
     },
   });
 }

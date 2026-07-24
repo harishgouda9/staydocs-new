@@ -12,6 +12,7 @@ import { demoLoad } from "@/lib/demo-store";
 import { todayIST } from "@/lib/utils";
 import type { ActiveBooking, BookingsData, DayOverride, RoomRow } from "@/lib/bookings";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
 import { bookingKeys } from "./keys";
 
 interface RawBookingRow {
@@ -30,33 +31,46 @@ interface RawBookingRow {
   notes: string | null;
 }
 
-async function fetchBookingsData(): Promise<BookingsData> {
+async function fetchBookingsData(propertyId: string): Promise<BookingsData> {
   if (isDemoMode()) return demoLoad();
 
   const supabase = getBrowserClient();
   const today = todayIST();
 
-  const [roomsRes, bookingsRes, overridesRes] = await Promise.all([
-    supabase.from("rooms").select("id,name,capacity,default_price").order("name"),
+  // Rooms first: they scope everything else to the property in view. RLS already
+  // limits rows to the owner — this narrows them to ONE of the owner's properties,
+  // so a second property's bookings can never appear on this screen.
+  const { data: roomRows, error: roomsError } = await supabase
+    .from("rooms")
+    .select("id,name,capacity,default_price")
+    .eq("property_id", propertyId)
+    .order("name");
+  if (roomsError) throw roomsError;
+
+  const rooms = (roomRows ?? []) as RoomRow[];
+  const roomIds = rooms.map((r) => r.id);
+  if (roomIds.length === 0) return { rooms, bookings: [], overrides: [] };
+
+  const [bookingsRes, overridesRes] = await Promise.all([
     supabase
       .from("bookings")
       .select(
         "id,client_id,room_id,guest_name,guest_phone,total_guests,check_in,check_out,total_amount,paid_amount,source,status,notes",
       )
+      .in("room_id", roomIds)
       .neq("status", "cancelled")
       .gte("check_out", today)
       .order("check_in"),
     supabase
       .from("day_overrides")
       .select("id,room_id,date,price_override,is_blocked")
+      .in("room_id", roomIds)
       .gte("date", today),
   ]);
 
-  if (roomsRes.error) throw roomsRes.error;
   if (bookingsRes.error) throw bookingsRes.error;
   if (overridesRes.error) throw overridesRes.error;
 
-  const rooms = (roomsRes.data ?? []) as RoomRow[];
   const roomName = new Map(rooms.map((r) => [r.id, r.name]));
   const bookings: ActiveBooking[] = ((bookingsRes.data ?? []) as RawBookingRow[]).map((row) => ({
     ...row,
@@ -68,8 +82,13 @@ async function fetchBookingsData(): Promise<BookingsData> {
 }
 
 export function useBookingsData() {
-  return useQuery({
-    queryKey: bookingKeys.active,
-    queryFn: fetchBookingsData,
+  const propertyId = useActivePropertyId();
+  const query = useQuery({
+    queryKey: bookingKeys.active(propertyId),
+    queryFn: () => fetchBookingsData(propertyId as string),
+    enabled: propertyId !== null,
   });
+  // While the active property is still resolving there is nothing to show yet —
+  // report loading so screens hold their skeletons instead of flashing "empty".
+  return { ...query, isLoading: query.isLoading || propertyId === null };
 }

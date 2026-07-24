@@ -19,8 +19,8 @@ export function useCreateRoom() {
     mutationFn: async (input) =>
       unwrapRoomResult(isDemoMode() ? demoAddRoom(input) : await createRoom(input)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: bookingKeys.active });
-      queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });
     },
   });
 }
@@ -31,8 +31,8 @@ export function useUpdateRoom() {
     mutationFn: async (input) =>
       unwrapRoomResult(isDemoMode() ? demoUpdateRoom(input) : await updateRoom(input)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: bookingKeys.active });
-      queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });
     },
   });
 }

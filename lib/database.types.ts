@@ -42,6 +42,20 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["properties"]["Insert"]>;
         Relationships: [];
       };
+      profiles: {
+        Row: {
+          id: string;
+          active_property_id: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          active_property_id?: string | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["profiles"]["Insert"]>;
+        Relationships: [];
+      };
       rooms: {
         Row: {
           id: string;

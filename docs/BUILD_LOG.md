@@ -5,6 +5,81 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## P2 — Property switcher + add a property (the top-bar flow) (2026-07-23)
+
+> The top bar's property name became a switcher. Tap it for "Your properties" —
+> every property with its own plan pill, location and room count, a sage check on
+> the active one — switch, and every tab re-renders with that property's data.
+> Plus "Add a property", which reuses the onboarding form, and per-property
+> "Manage plan". The active property is server-persisted, so it survives a reload
+> and a new device.
+
+### What changed
+- **`supabase/migrations/0008_active_property.sql`** (new, print-only) — the first
+  `profiles` table, deliberately tiny: `id` → auth.users and
+  `active_property_id` → properties (`on delete set null`, so deleting the active
+  property can't strand the owner), RLS self-only. Identity stays in auth.users.
+- **`lib/actions/properties.ts`** (new) — `listProperties()` returns every property
+  with its OWN tier and room count plus the resolved active id (persisted, falling
+  back to the first property) in one round trip; `setActiveProperty()` validates
+  ownership before writing; `createPropertyWithRooms()` moved here as the ONE
+  creation path, now enforcing `MAX_PROPERTIES_PER_ACCOUNT` server-side and making
+  the new property active. `app/(auth)/onboarding/actions.ts` deleted.
+- **`components/property/PropertyRoomsForm.tsx`** (new) — the property+rooms form
+  extracted so auth onboarding and the in-app add screen share it and cannot drift;
+  `OnboardingForm` is now a thin wrapper that only decides where you land.
+- **`components/providers/ActivePropertyProvider.tsx`** (new) — the active id,
+  mirrored client-side over the persisted value. Switching sets the local id FIRST,
+  which re-keys every property-scoped query; persistence happens in the background.
+- **`lib/hooks/keys.ts`** — keys are property-scoped: `active(propertyId)` /
+  `lists(propertyId)`, with bare `activeAll` / `listsAll` prefixes kept for
+  invalidation (React Query matches by prefix, so the ~40 invalidation call sites
+  needed no propertyId threading — only the exact-key optimistic reads/writes did).
+- **Data hooks now filter by property** — `useBookingsData`, `useAllBookings`,
+  `usePropertyStats`: rooms are fetched for the property first, then bookings and
+  overrides are scoped `.in("room_id", …)`. The optimistic mutations
+  (`useBookingMutations`, `useDayOverrides`) read/write the active property's exact
+  cache entry.
+- **`TopBar`** — the property block is the switcher trigger: name + chevron + plan
+  pill, date beneath. 56px bar unchanged; the chevron shows even with one property
+  so owners discover multi-property. **`PropertySwitcherSheet`** + **`PlanPill`**
+  (Free grey / Pro amber-tint / Max amber) are new; `Sheet` gained an opt-in
+  `grabHandle`.
+- **`app/(tabs)/properties/new`** (new) — the pushed add screen (nav hidden), and
+  the paywall + profile now follow the ACTIVE property (profile lists every
+  property with its plan and a per-property "Manage plan").
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| Prefix keys for invalidation, exact keys only for optimistic writes | React Query matches by prefix, so ~40 `invalidateQueries` sites kept working untouched — the full sweep stays P3's job |
+| Switching sets the local id before persisting | The id IS the cache key; flipping it first is what produces skeletons instead of a flash of the other property |
+| A new property is always Free | It has no subscription yet, so the free room cap applies regardless of what the owner's other properties are on |
+| `profiles` holds only the active pointer | Name/email stay in auth.users — this table must not become a second identity source |
+| Stats scoped too, channels/WhatsApp not | Stats is reachable from Today and would have shown combined numbers; the channel/WhatsApp actions resolve their property server-side, which is P3's "every write action takes an explicit propertyId" |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npm run lint` — clean · `npm run audit:tokens` — clean · `npx vitest run` — 49 files, **448 passed / 1 skipped** (+22 new).
+- SQL **not** run — printed to chat for the owner to paste into Supabase.
+
+### Accepted gaps
+- **Manual gate still outstanding**: create a second property on the phone and
+  switch back and forth — Today/Calendar/Bookings must show only the active
+  property with no flash of the other's content.
+- Channels / WhatsApp / instant-sync still resolve "the owner's first property"
+  server-side, so those screens ignore the switcher until **P3** threads an
+  explicit `propertyId` through every action (and **P4** rebuilds the channels
+  screen). `useAccount` / `useProfile` still fetch the first property's name for
+  identity only — the top bar reads the active property.
+- Forms do not yet capture their property at open time (a mid-flow switch could
+  retarget a write) — that is P3's Layer 1.
+
+### Next phase
+P3 — property-scope isolation guards: the exhaustive query-key sweep, an explicit
+`propertyId` on every write action, and `assertPropertyScope` as the server backstop.
+
+---
+
 ## P1 + P1a — Per-property plans: free/pro/max × three billing periods (2026-07-23)
 
 > Plans stopped being an account-wide boolean and became a property's own

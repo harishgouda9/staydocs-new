@@ -59,8 +59,8 @@ export function DemoImportPrompt() {
       }
     }
     resetDemoStore();
-    await queryClient.invalidateQueries({ queryKey: bookingKeys.active });
-    await queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
+    await queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
+    await queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });
     const skipped = count - imported;
     toast(
       skipped > 0

@@ -15,10 +15,12 @@ export interface SheetProps {
   title: string;
   /** Optional left-side header control (e.g. a back button). */
   leading?: React.ReactNode;
+  /** Show the drag affordance above the header (switcher-style sheets). */
+  grabHandle?: boolean;
   children: React.ReactNode;
 }
 
-export function Sheet({ open, onClose, title, leading, children }: SheetProps) {
+export function Sheet({ open, onClose, title, leading, grabHandle, children }: SheetProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -58,7 +60,12 @@ export function Sheet({ open, onClose, title, leading, children }: SheetProps) {
           open ? "translate-y-0" : "translate-y-full",
         )}
       >
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
+        {grabHandle && (
+          <div className="flex justify-center pt-2.5" aria-hidden>
+            <span className="h-1 w-9 rounded-pill bg-hairline" />
+          </div>
+        )}
+        <div className={cn("flex items-center justify-between px-5 pb-2", grabHandle ? "pt-2" : "pt-4")}>
           <div className="flex items-center gap-2">
             {leading}
             <h2 className="text-[17px] font-semibold text-ink">{title}</h2>

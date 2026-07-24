@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { TodayView } from "@/components/today/TodayView";
 import { demoCancel, demoLoadAll, resetDemoStore } from "@/lib/demo-store";
 
@@ -24,7 +25,9 @@ function renderToday() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <TodayView />
+      <ActivePropertyProvider>
+        <TodayView />
+      </ActivePropertyProvider>
     </QueryClientProvider>,
   );
 }

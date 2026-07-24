@@ -1,5 +1,6 @@
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { OfflineSyncProvider } from "@/components/providers/OfflineSyncProvider";
+import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 import { BottomNav } from "@/components/shell/BottomNav";
 import { DemoBanner } from "@/components/shell/DemoBanner";
 import { OfflineBanner } from "@/components/shell/OfflineBanner";
@@ -17,18 +18,20 @@ import { ToastProvider } from "@/components/ui/Toast";
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
   return (
     <QueryProvider>
-      <OfflineSyncProvider>
-        <FabVisibilityProvider>
-          <ToastProvider>
-            <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
-              <DemoBanner />
-              <OfflineBanner />
-              {children}
-            </div>
-            <BottomNav />
-          </ToastProvider>
-        </FabVisibilityProvider>
-      </OfflineSyncProvider>
+      <ActivePropertyProvider>
+        <OfflineSyncProvider>
+          <FabVisibilityProvider>
+            <ToastProvider>
+              <div className="mx-auto min-h-screen w-full max-w-[440px] pb-nav">
+                <DemoBanner />
+                <OfflineBanner />
+                {children}
+              </div>
+              <BottomNav />
+            </ToastProvider>
+          </FabVisibilityProvider>
+        </OfflineSyncProvider>
+      </ActivePropertyProvider>
     </QueryProvider>
   );
 }

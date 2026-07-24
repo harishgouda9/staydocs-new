@@ -14,6 +14,7 @@ import { isDemoMode } from "@/lib/demo-mode";
 import { demoLoadAll } from "@/lib/demo-store";
 import type { ActiveBooking, RoomRow } from "@/lib/bookings";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
+import { useActivePropertyId } from "@/components/providers/ActivePropertyProvider";
 import { bookingKeys } from "./keys";
 
 interface RawBookingRow {
@@ -40,21 +41,33 @@ export interface AllBookingsData {
   bookings: ActiveBooking[];
 }
 
-async function fetchAllBookings(): Promise<AllBookingsData> {
+async function fetchAllBookings(propertyId: string): Promise<AllBookingsData> {
   if (isDemoMode()) return demoLoadAll();
 
   const supabase = getBrowserClient();
-  const [roomsRes, bookingsRes] = await Promise.all([
-    supabase.from("rooms").select("id,name,capacity,default_price").order("name"),
-    supabase.from("bookings").select(ALL_COLUMNS).order("check_in", { ascending: false }),
-  ]);
 
-  if (roomsRes.error) throw roomsRes.error;
-  if (bookingsRes.error) throw bookingsRes.error;
+  // Rooms first — they scope the history to the property in view (see
+  // useBookingsData). RLS limits rows to the owner; this narrows to one property.
+  const { data: roomRows, error: roomsError } = await supabase
+    .from("rooms")
+    .select("id,name,capacity,default_price")
+    .eq("property_id", propertyId)
+    .order("name");
+  if (roomsError) throw roomsError;
 
-  const rooms = (roomsRes.data ?? []) as RoomRow[];
+  const rooms = (roomRows ?? []) as RoomRow[];
+  const roomIds = rooms.map((r) => r.id);
+  if (roomIds.length === 0) return { rooms, bookings: [] };
+
+  const { data: bookingRows, error: bookingsError } = await supabase
+    .from("bookings")
+    .select(ALL_COLUMNS)
+    .in("room_id", roomIds)
+    .order("check_in", { ascending: false });
+  if (bookingsError) throw bookingsError;
+
   const roomName = new Map(rooms.map((r) => [r.id, r.name]));
-  const bookings: ActiveBooking[] = ((bookingsRes.data ?? []) as RawBookingRow[]).map((row) => ({
+  const bookings: ActiveBooking[] = ((bookingRows ?? []) as RawBookingRow[]).map((row) => ({
     ...row,
     room_name: roomName.get(row.room_id) ?? "",
   }));
@@ -64,8 +77,11 @@ async function fetchAllBookings(): Promise<AllBookingsData> {
 
 /** Every booking + rooms for the B1 list (filter/search/page happen on top). */
 export function useAllBookings() {
-  return useQuery({
-    queryKey: bookingKeys.lists,
-    queryFn: fetchAllBookings,
+  const propertyId = useActivePropertyId();
+  const query = useQuery({
+    queryKey: bookingKeys.lists(propertyId),
+    queryFn: () => fetchAllBookings(propertyId as string),
+    enabled: propertyId !== null,
   });
+  return { ...query, isLoading: query.isLoading || propertyId === null };
 }

@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Crown, Home, LogOut, Mail, RefreshCw, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Home, LogOut, Mail, RefreshCw, type LucideIcon } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { PlanPill } from "@/components/property/PlanPill";
+import { useActiveProperty } from "@/components/providers/ActivePropertyProvider";
 import { useProfile, profileKeys, type ProfileData } from "@/lib/hooks/useProfile";
 import { accountKeys } from "@/lib/hooks/useAccount";
 import { useAccountActions } from "@/lib/hooks/useAccountActions";
@@ -49,6 +52,7 @@ function SignedInProfile({ data }: { data: ProfileData }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { logout } = useAccountActions();
+  const { activeProperty } = useActiveProperty();
   const [name, setName] = useState(data.fullName ?? "");
   const [saving, setSaving] = useState(false);
 
@@ -82,7 +86,7 @@ function SignedInProfile({ data }: { data: ProfileData }) {
         </span>
         <p className="mt-4 text-[20px] font-semibold text-ink">{data.fullName ?? "Your account"}</p>
         <p className="mt-1 text-[13px] text-ink-2">
-          {data.propertyName ? `Owner · ${data.propertyName}` : "Owner"}
+          {activeProperty ? `Owner · ${activeProperty.name}` : "Owner"}
         </p>
       </section>
 
@@ -106,10 +110,10 @@ function SignedInProfile({ data }: { data: ProfileData }) {
         <h2 className="text-[13px] font-medium text-ink-2">Account</h2>
         <div className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface">
           <InfoRow icon={Mail} label="Email" value={data.email ?? "—"} />
-          <InfoRow icon={Home} label="Property" value={propertyLine(data)} />
-          <InfoRow icon={Crown} label="Plan" value={data.isPro ? "Pro" : "Free"} />
         </div>
       </section>
+
+      <PropertiesSection />
 
       <button
         type="button"
@@ -123,9 +127,52 @@ function SignedInProfile({ data }: { data: ProfileData }) {
   );
 }
 
-function propertyLine(data: ProfileData): string {
-  if (!data.propertyName) return "—";
-  return data.propertyLocation ? `${data.propertyName} · ${data.propertyLocation}` : data.propertyName;
+/**
+ * Every property the owner holds, each with its OWN plan and a link to manage that
+ * plan (docs/12 P2 — plans are per property). "Manage plan" switches to the
+ * property first, so the paywall opens for the one you tapped.
+ */
+function PropertiesSection() {
+  const router = useRouter();
+  const { properties, activePropertyId, switchTo } = useActiveProperty();
+  if (properties.length === 0) return null;
+
+  function managePlan(propertyId: string) {
+    switchTo(propertyId);
+    router.push("/paywall");
+  }
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-[13px] font-medium text-ink-2">Your properties</h2>
+      <div className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface">
+        {properties.map((property) => (
+          <div key={property.id} className="flex items-center gap-3 px-4 py-3.5">
+            <Home size={18} strokeWidth={1.75} className="shrink-0 text-ink-2" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[15px] font-medium text-ink">{property.name}</span>
+                <PlanPill tier={property.tier} />
+                {property.id === activePropertyId && (
+                  <span className="shrink-0 text-[11px] text-sage">Active</span>
+                )}
+              </div>
+              {property.location && (
+                <p className="mt-0.5 truncate text-[13px] text-ink-2">{property.location}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => managePlan(property.id)}
+              className="shrink-0 text-[13px] font-medium text-ink-2 hover:text-ink"
+            >
+              Manage plan
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function InfoRow({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {

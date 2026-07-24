@@ -96,8 +96,8 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       // Reconcile against server truth now that we're online: synced rows become
       // real, conflicting rows drop from the active cache (preserved in
       // sync_conflicts / channels), and blocks/prices refresh.
-      queryClient.invalidateQueries({ queryKey: bookingKeys.active });
-      queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.activeAll });
+      queryClient.invalidateQueries({ queryKey: bookingKeys.listsAll });
       queryClient.invalidateQueries({ queryKey: channelKeys.all });
     }
   }, [queryClient]);

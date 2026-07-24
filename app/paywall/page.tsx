@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, BadgeCheck } from "lucide-react";
-import { getCurrentUser, getServerClient } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/supabase";
 import { getPropertyBilling } from "@/lib/actions/billing";
+import { listProperties } from "@/lib/actions/properties";
 import { isTestKey } from "@/lib/billing";
 import { formatDateIN } from "@/lib/utils";
 import { PaywallClient } from "@/components/billing/PaywallClient";
@@ -21,15 +22,10 @@ export default async function PaywallPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/paywall");
 
-  // Property context — until the P2 switcher, the owner's first property.
-  const supabase = await getServerClient();
-  const { data: property } = await supabase
-    .from("properties")
-    .select("id,name")
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (!property) redirect("/onboarding");
+  // Property context — the property the owner is currently on (docs/12 P2).
+  const { properties, activePropertyId } = await listProperties();
+  if (properties.length === 0) redirect("/onboarding");
+  const property = properties.find((p) => p.id === activePropertyId) ?? properties[0];
 
   const billing = await getPropertyBilling(property.id);
   if (billing.isPaid) {
