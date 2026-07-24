@@ -12,7 +12,7 @@
  */
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
 import { channexAfterRoomWrite } from "@/lib/channex/write-hooks";
-import { currentUserIsPro, roomCapReached, FREE_ROOM_LIMIT } from "@/lib/pro";
+import { propertyTier, roomCapReached, TIER_LIMITS } from "@/lib/tiers";
 import {
   normalizeRoomInput,
   type RoomActionResult,
@@ -50,17 +50,18 @@ export async function createRoom(input: RoomInput): Promise<RoomActionResult> {
     .maybeSingle();
   if (!property) return serverFailure("Finish setting up your property first.");
 
-  // Free-plan room cap (F9) — count existing rooms, then gate the +1.
-  const isPro = await currentUserIsPro(supabase);
-  if (!isPro) {
-    const { count } = await supabase.from("rooms").select("id", { count: "exact", head: true });
-    if (roomCapReached(count ?? 0, 1, isPro)) {
-      return {
-        ok: false,
-        kind: "QuotaExceeded",
-        friendly: `Free accounts include up to ${FREE_ROOM_LIMIT} rooms. Upgrade to Pro to add your whole property.`,
-      };
-    }
+  // Per-property room cap (F9) — count this property's rooms, then gate the +1.
+  const tier = await propertyTier(supabase, property.id);
+  const { count } = await supabase
+    .from("rooms")
+    .select("id", { count: "exact", head: true })
+    .eq("property_id", property.id);
+  if (roomCapReached(count ?? 0, 1, tier)) {
+    return {
+      ok: false,
+      kind: "QuotaExceeded",
+      friendly: `This property includes up to ${TIER_LIMITS[tier].roomsPerProperty} rooms on the ${tier} plan. Upgrade to add more rooms.`,
+    };
   }
 
   const { data, error } = await supabase

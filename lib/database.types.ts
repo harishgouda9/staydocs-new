@@ -13,8 +13,8 @@ export type BookingSource =
   | "agoda"
   | "mmt";
 
-// Billing (0003_billing.sql).
-export type PlanType = "monthly" | "annual";
+// Billing (0003_billing.sql; 'half_yearly' added in 0007_per_property_plans.sql).
+export type PlanType = "monthly" | "half_yearly" | "annual";
 export type SubStatus = "pending" | "active" | "expired";
 
 // Plan tier (0006_channex.sql). plan_type is the billing period; plan_tier is
@@ -134,12 +134,14 @@ export interface Database {
         Row: {
           id: string;
           owner_id: string;
+          property_id: string | null;
           month: string;
           scan_count: number;
         };
         Insert: {
           id?: string;
           owner_id: string;
+          property_id?: string | null;
           month: string;
           scan_count?: number;
         };
@@ -239,6 +241,7 @@ export interface Database {
         Row: {
           id: string;
           owner_id: string;
+          property_id: string | null;
           plan: PlanType | null;
           status: SubStatus;
           tier: PlanTier;
@@ -252,6 +255,7 @@ export interface Database {
         Insert: {
           id?: string;
           owner_id: string;
+          property_id?: string | null;
           plan?: PlanType | null;
           status?: SubStatus;
           tier?: PlanTier;
@@ -432,12 +436,15 @@ export interface Database {
     Functions: {
       owns_property: { Args: { p_property_id: string }; Returns: boolean };
       owns_room: { Args: { p_room_id: string }; Returns: boolean };
-      // Atomic per-month scan increment (0004_ocr_usage.sql). Returns the new count.
-      increment_ocr_usage: { Args: Record<string, never>; Returns: number };
-      // Pro check — ships with the billing migration (0003); absent until then.
+      // Atomic per-property, per-month scan increment (0007). Returns the new count.
+      increment_ocr_usage: { Args: { p_property_id: string }; Returns: number };
+      // Pro check — true if ANY of the owner's properties is paid (0003; 0007 rewire).
       current_user_is_pro: { Args: Record<string, never>; Returns: boolean };
       // Caller's active plan tier, or 'free' when no active row (0006_channex.sql).
       current_user_tier: { Args: Record<string, never>; Returns: PlanTier };
+      // A specific property's active tier / paid state, or 'free'/false (0007).
+      property_tier: { Args: { p_property_id: string }; Returns: PlanTier };
+      property_is_paid: { Args: { p_property_id: string }; Returns: boolean };
     };
     Enums: {
       booking_status: BookingStatus;

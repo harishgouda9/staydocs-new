@@ -20,10 +20,9 @@
  */
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
-import { addMonths, addYears } from "date-fns";
 import { getCurrentUser, getServiceRoleClient } from "@/lib/supabase";
 import { verifyRazorpaySignature } from "@/lib/razorpay-signature";
-import { planAmountPaise, type Plan } from "@/lib/billing";
+import { planAmountPaise, periodEnd, isTier, isPeriod, TIER_META } from "@/lib/billing";
 import { createNotification } from "@/lib/notifications";
 
 export const runtime = "nodejs";
@@ -96,7 +95,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const { data: sub } = await service
     .from("subscriptions")
-    .select("id,plan,status")
+    .select("id,plan,tier,status")
     .eq("razorpay_order_id", orderId)
     .eq("owner_id", user.id)
     .maybeSingle();
@@ -113,10 +112,12 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json<VerifyResponse>({ ok: true });
   }
 
-  // The plan must be one we priced. (It always is — create-order writes it — but a
-  // null/unknown value can't be priced, so fail closed rather than guess an amount.)
-  const plan: Plan | null = sub.plan === "monthly" || sub.plan === "annual" ? sub.plan : null;
-  if (!plan) {
+  // Both the tier and the period must be ones we priced. (They always are —
+  // create-order writes them — but a null/unknown/free value can't be priced, so
+  // fail closed rather than guess an amount.)
+  const tier = isTier(sub.tier) ? sub.tier : null;
+  const period = isPeriod(sub.plan) ? sub.plan : null;
+  if (!tier || !period) {
     return NextResponse.json<VerifyResponse>({ ok: false, friendly: CONFIRM_FAILED }, { status: 500 });
   }
 
@@ -142,13 +143,13 @@ export async function POST(req: Request): Promise<Response> {
   if (
     payment.order_id !== orderId ||
     payment.status !== "captured" ||
-    paidPaise !== planAmountPaise(plan)
+    paidPaise !== planAmountPaise(tier, period)
   ) {
     return NextResponse.json<VerifyResponse>({ ok: false, friendly: CONFIRM_FAILED }, { status: 400 });
   }
 
   const start = new Date();
-  const end = plan === "annual" ? addYears(start, 1) : addMonths(start, 1);
+  const end = periodEnd(start, period); // monthly +1 · half_yearly +6 · annual +12 months
 
   const { error: updateError } = await service
     .from("subscriptions")
@@ -171,8 +172,8 @@ export async function POST(req: Request): Promise<Response> {
   await createNotification(service, {
     ownerId: user.id,
     type: "payment_received",
-    title: "Pro unlocked",
-    body: "Your StayDocs Pro plan is active. We'll remind you before it renews — no auto-charge.",
+    title: `${TIER_META[tier].name} unlocked`,
+    body: `Your StayDocs ${TIER_META[tier].name} plan is active for this property. We'll remind you before it renews — no auto-charge.`,
     relatedEntityType: "subscription",
     relatedEntityId: sub.id,
   });

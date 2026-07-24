@@ -1,13 +1,18 @@
 /**
- * POST /api/razorpay/create-order — start a Pro purchase (F9, 02-TRD §6).
- * Order of operations:
+ * POST /api/razorpay/create-order — start a plan purchase for ONE property (F9,
+ * 02-TRD §6, docs/12 P1). Plans are per property: one order = one property × one
+ * tier × one period. Order of operations:
  *   1. auth (session required);
- *   2. validate the requested plan ∈ {monthly, annual};
- *   3. read the amount from the SERVER (planAmountPaise) — the client never sends
- *      a price, so it can't underpay;
- *   4. create a Razorpay Order with the Node SDK (key + secret are server-only);
- *   5. record a PENDING subscription (service role) keyed by the order id, so the
- *      verify step has a row to flip and the write can't be forged via the API.
+ *   2. validate the body: propertyId (string), tier ∈ {pro, max}, period ∈
+ *      {monthly, half_yearly, annual};
+ *   3. derive the amount from the SERVER (planAmountPaise(tier, period)) — the
+ *      client never sends a price, so it can't underpay;
+ *   4. confirm the property belongs to the caller (a user can only buy for their
+ *      own property);
+ *   5. create a Razorpay Order with the Node SDK (key + secret are server-only);
+ *   6. record a PENDING subscription (service role) keyed by the order id, carrying
+ *      property_id + tier + plan(period), so verify has a row to flip and the write
+ *      can't be forged via the API.
  *
  * Returns only what checkout.js needs: orderId, amount, currency, and the
  * PUBLISHABLE key id. The KEY SECRET is NEVER sent to the client.
@@ -15,7 +20,7 @@
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
 import { getCurrentUser, getServiceRoleClient } from "@/lib/supabase";
-import { planAmountPaise, type Plan } from "@/lib/billing";
+import { planAmountPaise, isTier, isPeriod } from "@/lib/billing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,10 +34,6 @@ interface CreateOrderResponse {
   key?: string;
 }
 
-function isPlan(v: unknown): v is Plan {
-  return v === "monthly" || v === "annual";
-}
-
 export async function POST(req: Request): Promise<Response> {
   const user = await getCurrentUser();
   if (!user) {
@@ -42,7 +43,7 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  let body: { plan?: unknown };
+  let body: { propertyId?: unknown; tier?: unknown; period?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -51,14 +52,17 @@ export async function POST(req: Request): Promise<Response> {
       { status: 400 },
     );
   }
-  if (!isPlan(body.plan)) {
+  const { propertyId, tier, period } = body;
+  if (typeof propertyId !== "string" || !propertyId || !isTier(tier) || !isPeriod(period)) {
     return NextResponse.json<CreateOrderResponse>(
       { ok: false, friendly: "Pick a plan to continue." },
       { status: 400 },
     );
   }
-  const plan = body.plan;
-  const amount = planAmountPaise(plan);
+
+  // Amount is ALWAYS derived server-side from the matrix — the client never sends a
+  // price, so it can't underpay for a tier/period.
+  const amount = planAmountPaise(tier, period);
 
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -66,6 +70,31 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json<CreateOrderResponse>(
       { ok: false, friendly: "Payments aren't set up yet. Please try again later." },
       { status: 500 },
+    );
+  }
+
+  let service;
+  try {
+    service = getServiceRoleClient();
+  } catch {
+    return NextResponse.json<CreateOrderResponse>(
+      { ok: false, friendly: "Payments aren't set up yet. Please try again later." },
+      { status: 500 },
+    );
+  }
+
+  // The property must belong to THIS owner — you can only buy a plan for your own
+  // property. Checked via the service role with an explicit owner filter.
+  const { data: property } = await service
+    .from("properties")
+    .select("id")
+    .eq("id", propertyId)
+    .eq("owner_id", user.id)
+    .maybeSingle();
+  if (!property) {
+    return NextResponse.json<CreateOrderResponse>(
+      { ok: false, friendly: "We couldn't find that property. Please try again." },
+      { status: 403 },
     );
   }
 
@@ -77,7 +106,7 @@ export async function POST(req: Request): Promise<Response> {
       amount,
       currency: "INR",
       receipt: `sd_${user.id.slice(0, 8)}_${Date.now()}`,
-      notes: { owner_id: user.id, plan },
+      notes: { owner_id: user.id, property_id: propertyId, tier, period },
     });
     orderId = order.id;
   } catch {
@@ -88,12 +117,14 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Record the pending subscription via the service role (subscriptions has no
-  // INSERT grant for authenticated — only the trusted server writes it).
+  // INSERT grant for authenticated — only the trusted server writes it). The `plan`
+  // column stores the billing period; `tier` stores which plan was bought.
   try {
-    const service = getServiceRoleClient();
     const { error } = await service.from("subscriptions").insert({
       owner_id: user.id,
-      plan,
+      property_id: propertyId,
+      tier,
+      plan: period,
       status: "pending",
       razorpay_order_id: orderId,
     });

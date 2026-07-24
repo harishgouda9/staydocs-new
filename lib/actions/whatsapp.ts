@@ -6,17 +6,18 @@
  * other actions, they never throw across the boundary — they return a
  * serializable result the client renders as friendly copy.
  *
- * Pro-gating: turning the summary ON requires an active subscription, re-checked
- * here on the server (never trust the client). Pro is detected via the
- * current_user_is_pro() rpc (ships with billing, 0003); until then it's absent
- * and everyone is treated as free, so enabling returns the upsell. Recipient and
- * time edits aren't gated (harmless until enabled), keeping the action simple.
+ * Pro-gating: turning the summary ON requires a paid plan on the property,
+ * re-checked here on the server (never trust the client). The plan is read via
+ * propertyIsPaid(), which fails closed to free on any error, so enabling on a
+ * free property returns the upsell. Recipient and time edits aren't gated
+ * (harmless until enabled), keeping the action simple.
  *
  * RLS scopes every write to the signed-in owner's property; the cron's log writes
  * use the service role (docs/05 §8), not these actions.
  */
 import { getCurrentUser, getServerClient, type TypedSupabaseClient } from "@/lib/supabase";
 import { normalizePhoneE164 } from "@/lib/whatsapp";
+import { propertyIsPaid } from "@/lib/tiers";
 
 export type WaActionResult =
   | { ok: true }
@@ -40,29 +41,18 @@ async function ownProperty(supabase: TypedSupabaseClient, ownerId: string): Prom
   return data?.id ?? null;
 }
 
-/** Pro = unlimited features. Absent rpc / any error → treated as free. */
-async function isProUser(supabase: TypedSupabaseClient): Promise<boolean> {
-  try {
-    const { data, error } = await supabase.rpc("current_user_is_pro");
-    if (error) return false;
-    return data === true;
-  } catch {
-    return false;
-  }
-}
-
 /** Turn the daily summary on/off. Enabling is Pro-gated (re-checked here). */
 export async function setWhatsappEnabled(enabled: boolean): Promise<WaActionResult> {
   const user = await getCurrentUser();
   if (!user) return authFail();
   const supabase = await getServerClient();
 
-  if (enabled && !(await isProUser(supabase))) {
-    return { ok: false, friendly: PRO_UPSELL, requiresPro: true };
-  }
-
   const propertyId = await ownProperty(supabase, user.id);
   if (!propertyId) return { ok: false, friendly: "Add your property first." };
+
+  if (enabled && !(await propertyIsPaid(supabase, propertyId))) {
+    return { ok: false, friendly: PRO_UPSELL, requiresPro: true };
+  }
 
   const { error } = await supabase
     .from("whatsapp_settings")

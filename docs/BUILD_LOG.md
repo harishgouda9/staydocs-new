@@ -5,6 +5,82 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## P1 + P1a — Per-property plans: free/pro/max × three billing periods (2026-07-23)
+
+> Plans stopped being an account-wide boolean and became a property's own
+> property. Every property independently carries free / pro / max, and a paid
+> property is bought for one of three periods — monthly, six months, or annual.
+> One Razorpay order = one property × one tier × one period. P1a (the third
+> period) was folded into P1 rather than run after it, because P1 had not been
+> run and P1a's Pro/Max × period matrix cannot sit on the old single-tier model.
+
+### What changed
+- **`supabase/migrations/0007_per_property_plans.sql`** (new, print-only) — STEP 1
+  is a hand-run `alter type plan_type add value if not exists 'half_yearly'`
+  (Postgres cannot use a new enum value in the transaction that adds it, and the
+  SQL editor wraps a paste in one); STEP 2 opens with a guard that RAISES if STEP 1
+  was skipped. Then: `subscriptions.property_id` + backfill of active rows to the
+  owner's first property + `(property_id, status)` index; `property_tier()` /
+  `property_is_paid()` (SECURITY DEFINER, scoped with `owns_property()`);
+  `current_user_is_pro()` rewired to `tier <> 'free'` so account-level callers keep
+  working through P1–P4; `ocr_usage` re-keyed to `(property_id, month)` with
+  `increment_ocr_usage(uuid)` — the 0-arg version is KEPT as a delegating wrapper.
+- **`lib/billing.ts`** — rewritten as the tier × period matrix, the single source of
+  truth for money: `PLAN_MATRIX` (pro 99900/549000/999000 · max 149900/819000/1499000
+  paise), `planAmountPaise(tier, period)`, `periodMonths`, `periodEnd`,
+  `savingsPercent` (COMPUTED, never hardcoded), `perMonthRupees`, `PERIOD_META` /
+  `TIER_META`, and `isTier` / `isPeriod` guards used at the server boundary.
+- **`lib/tiers.ts`** — `max.roomsPerProperty` 25 → **100** (owner confirmation; the
+  docs/12 table supersedes docs/08), `MAX_PROPERTIES_PER_ACCOUNT = 10`, the
+  `propertyTier` / `propertyIsPaid` readers (fail-closed to free), and pure
+  `roomCapReached` / `bookingCapReached` / `icalChannelCapReached`.
+- **Money path** — `create-order` now takes `{propertyId, tier, period}`, confirms the
+  property belongs to the caller, and derives the amount server-side; `verify` binds
+  the captured payment to `planAmountPaise(tier, period)`, fails closed on a
+  null/unknown/free tier or period, and writes `period_start/period_end` via
+  `periodEnd`. HMAC, capture re-check, and idempotency are untouched.
+- **Enforcement is per property** — rooms (count scoped to the property), onboarding
+  (a new property is always free), bookings (cap scoped to the booking's property;
+  `propertyId` threaded from the room `createBooking` already fetched, removing a
+  redundant query), OCR (metered per property), WhatsApp (that property must be
+  paid), channels (**new** free = 1 calendar link cap — it never existed in code),
+  Channex (that property must be paid, replacing the account-wide count).
+- **Paywall** — a 3-segment period control (48px, radius 10, active = ink fill/white
+  text) plus one selectable card per tier showing that period's price, the per-month
+  equivalent, and the computed amber-tint savings pill; per-property framing and a
+  new `getPropertyBilling` read-side. "No auto-charge" copy preserved.
+- **Tests** — `billing` (6 SKUs, savings, per-month, `periodEnd` clamping edges),
+  `billing-actions` (the real reader; a pre-existing `annual` row still parses),
+  `tiers` (per-property caps), `paywall` (price + savings per segment).
+
+### Key decisions
+| Decision | Reason |
+|----------|--------|
+| `plan` column keeps storing the PERIOD; `tier` stores the tier | 0003 named the enum `plan_type` for the period and 0006 added `tier`. Renaming a live money column was not worth the risk |
+| Max = **100 rooms per property** | Owner confirmation; the docs/12 table supersedes docs/08's 25 |
+| Enum add is a hand-run STEP 1 **plus** an apply-time guard | STEP 2 references nothing from STEP 1, so a skipped STEP 1 would apply cleanly and only fail at the first 6-month checkout |
+| 0-arg `increment_ocr_usage()` kept as a wrapper, not dropped | Postgres resolves overloads by signature — dropping it silently stops metering for any instance still on the old signature mid-rollout |
+| `property_tier()` scoped with `owns_property()` | SECURITY DEFINER bypasses the subscriptions RLS policy; without it any signed-in user could read any property's tier by id |
+| OCR fails **closed**, the booking cap fails **open** | A vision call is real COGS; a booking cap is a soft limit, and blocking a real guest on a meter blip breaks the one promise this app makes |
+| `getInstantSyncState` display left account-level | Only the enforcement gate moved per-property; the channels screen is redesigned in P4 |
+| Client `useProfile` / Profile "Plan" left account-level | `current_user_is_pro()` is still correct; per-property plan pills arrive with the P2 switcher |
+
+### Gates passed
+- `npx tsc --noEmit` — 0 errors · `npm run lint` — clean · `npm run audit:tokens` — clean · `npx vitest run` — 47 files, **432 passed / 1 skipped**.
+- Reviewed by a 5-lens adversarial pass (money path, per-property scoping, migration, paywall/tokens, test coverage); 8 confirmed findings fixed or consciously accepted, 7 refuted.
+- SQL **not** run — printed to chat for the owner to paste into Supabase.
+
+### Accepted gaps
+- **Manual gate still outstanding**: test-card purchase on the 6-month segment → `half_yearly` row, `period_end` exactly +6 months, property unlocks.
+- Paywall property context is the owner's **first** property until the P2 switcher.
+- `TIER_LIMITS.properties` / `totalRooms` remain unenforced legacy; `MAX_PROPERTIES_PER_ACCOUNT` is enforced when P2's add-property flow lands.
+- Renewal-reminders cron needs **no** change — it selects on `period_end` and is tier/period agnostic (confirmed).
+
+### Next phase
+P2 — property switcher + create property (top-bar flow), which also retires the six independent "first property by created_at" reads.
+
+---
+
 ## Channex CX5 — outbound wiring: delta detection in the write paths + sweeper (2026-07-18)
 
 > Every availability-changing save now pushes to Channex as it happens — the

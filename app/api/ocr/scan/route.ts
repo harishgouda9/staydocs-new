@@ -11,8 +11,9 @@
  * Demo mode never reaches here (the client short-circuits to a canned read).
  */
 import { NextResponse } from "next/server";
-import { getCurrentUser, getServerClient, type TypedSupabaseClient } from "@/lib/supabase";
+import { getCurrentUser, getServerClient } from "@/lib/supabase";
 import { scanImageWithVision } from "@/lib/ocr-vision";
+import { propertyTier } from "@/lib/tiers";
 import {
   currentOcrMonth,
   isOcrCapped,
@@ -65,16 +66,36 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const supabase = await getServerClient();
-  const isPro = await isProUser(supabase);
+
+  // Usage and the paid check are per property (this owner's first one). No
+  // property yet → nothing to meter against, so fall back to a manual add.
+  const { data: property } = await supabase
+    .from("properties")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (!property) return NextResponse.json<OcrScanResponse>(FAILED);
+  const propertyId = property.id;
+
+  const tier = await propertyTier(supabase, propertyId);
+  const isPro = tier !== "free";
 
   // Cap check BEFORE the vision call so a capped user never spends money.
   const month = currentOcrMonth();
-  const { data: usage } = await supabase
+  const { data: usage, error: usageError } = await supabase
     .from("ocr_usage")
     .select("scan_count")
-    .eq("owner_id", user.id)
+    .eq("property_id", propertyId)
     .eq("month", month)
     .maybeSingle();
+  // Fail CLOSED on a free property: if the meter can't be read we can't prove this
+  // scan is under the cap, and a vision call costs real money. Coercing a failed
+  // read to 0 would spend COGS for an already-capped owner. Paid plans are
+  // uncapped, so a meter blip never blocks them.
+  if (usageError && !isPro) {
+    return NextResponse.json<OcrScanResponse>({ status: "capped" });
+  }
   const scanCount = usage?.scan_count ?? 0;
   if (isOcrCapped(scanCount, isPro)) {
     return NextResponse.json<OcrScanResponse>({ status: "capped" });
@@ -96,25 +117,10 @@ export async function POST(req: Request): Promise<Response> {
   // Usable read → count it exactly once (atomic upsert-increment in SQL).
   let remaining: number | null = null;
   if (!isPro) {
-    const { data: newCount } = await supabase.rpc("increment_ocr_usage");
+    const { data: newCount } = await supabase.rpc("increment_ocr_usage", { p_property_id: propertyId });
     const used = typeof newCount === "number" ? newCount : scanCount + 1;
     remaining = Math.max(0, FREE_OCR_CAP - used);
   }
 
   return NextResponse.json<OcrScanResponse>({ status: "ok", result: parsed.result, remaining });
-}
-
-/**
- * Pro = unlimited. Detected via the `current_user_is_pro()` SQL helper (ships with
- * the billing migration). Until billing is applied the function is absent — we
- * treat that (and any error) as free, so the cap still protects cost.
- */
-async function isProUser(supabase: TypedSupabaseClient): Promise<boolean> {
-  try {
-    const { data, error } = await supabase.rpc("current_user_is_pro");
-    if (error) return false;
-    return data === true;
-  } catch {
-    return false;
-  }
 }

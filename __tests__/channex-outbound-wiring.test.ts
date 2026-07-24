@@ -36,9 +36,9 @@ vi.mock("@/lib/supabase", () => ({
   getServerClient: async () => h.client,
   getServiceRoleClient: () => h.client,
 }));
-vi.mock("@/lib/pro", () => ({
-  currentUserIsPro: async () => true, // Pro skips the cap-count query
-  bookingCapReached: () => false,
+vi.mock("@/lib/tiers", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  propertyTier: async () => "pro", // paid property → the per-property cap is skipped
 }));
 vi.mock("@/lib/channex/write-hooks", () => ({
   channexAfterBookingWrite: vi.fn(async () => {}),
@@ -97,7 +97,7 @@ beforeEach(() => {
 describe("booking actions call the CX5 hook only on a committed write", () => {
   it("createBooking success → enqueue hook fires with the stay", async () => {
     h.state.script = [
-      { data: { id: "r1", name: "Room 1" } }, // rooms lookup
+      { data: { id: "r1", name: "Room 1", property_id: "p1" } }, // rooms lookup
       { data: null }, // Layer 2 conflict re-check → free
       { data: insertedRow }, // insert
     ];
@@ -110,7 +110,7 @@ describe("booking actions call the CX5 hook only on a committed write", () => {
 
   it("a rejected insert (DB rollback — exclusion 23P01) enqueues nothing", async () => {
     h.state.script = [
-      { data: { id: "r1", name: "Room 1" } },
+      { data: { id: "r1", name: "Room 1", property_id: "p1" } },
       { data: null }, // Layer 2 sees it free…
       { data: null, error: { code: "23P01" } }, // …Layer 3 rolls the insert back
       { data: { id: "b9", room_id: "r1", guest_name: "Other", check_in: "2026-08-10", check_out: "2026-08-12", status: "confirmed" } },
@@ -122,7 +122,7 @@ describe("booking actions call the CX5 hook only on a committed write", () => {
 
   it("a Layer 2 conflict never reaches the insert — nothing enqueued", async () => {
     h.state.script = [
-      { data: { id: "r1", name: "Room 1" } },
+      { data: { id: "r1", name: "Room 1", property_id: "p1" } },
       { data: { id: "b9", room_id: "r1", guest_name: "Other", check_in: "2026-08-10", check_out: "2026-08-12", status: "confirmed" } },
     ];
     const res = await createBooking(input);
@@ -132,7 +132,7 @@ describe("booking actions call the CX5 hook only on a committed write", () => {
 
   it("updateBooking success → hook receives BOTH date spans", async () => {
     h.state.script = [
-      { data: { id: "r1", name: "Room 1" } }, // rooms lookup
+      { data: { id: "r1", name: "Room 1", property_id: "p1" } }, // rooms lookup
       { data: { room_id: "r1", check_in: "2026-08-10", check_out: "2026-08-12" } }, // pre-edit row
       { data: null }, // conflict re-check
       { data: { ...insertedRow, check_in: "2026-08-20", check_out: "2026-08-22" } }, // update

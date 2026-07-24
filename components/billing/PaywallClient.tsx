@@ -5,7 +5,18 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn, formatINR } from "@/lib/utils";
-import { PLAN_PRICING, PRO_FEATURES, annualSavingsPercent, type Plan } from "@/lib/billing";
+import {
+  TIER_META,
+  PERIOD_META,
+  PERIODS,
+  TIERS,
+  planAmountPaise,
+  perMonthRupees,
+  savingsPercent,
+  rupees,
+  type Tier,
+  type Period,
+} from "@/lib/billing";
 import {
   loadRazorpayScript,
   openRazorpayCheckout,
@@ -13,19 +24,29 @@ import {
 } from "@/lib/razorpay-checkout";
 
 /**
- * Paywall (F9, 04-UIUX-BRIEF). Calm canvas, a billing toggle (annual default),
- * one price card, the Pro feature list, and a sticky Continue CTA. The CTA flow:
- *   create-order → load checkout.js → open Razorpay → on success verify →
- *   /today?upgraded=1. Every failure surfaces friendly, typed copy — never a raw
- *   code. The CTA is disabled while an order is being created or verified.
+ * Paywall (F9, docs/12 P1/P1a). Plans are per property. Calm canvas, a 3-segment
+ * billing-period control (annual default), one selectable card per tier (Pro / Max,
+ * Pro selected by default), and a sticky Continue CTA. The CTA flow:
+ *   create-order({propertyId, tier, period}) → load checkout.js → open Razorpay →
+ *   on success verify → /today?upgraded=1. Every failure surfaces friendly, typed
+ *   copy — never a raw code. The CTA is disabled while an order is being created or
+ *   verified. The amount is ALWAYS derived server-side; the client sends only the
+ *   tier + period.
  */
-export function PaywallClient({ testMode }: { testMode: boolean }) {
+export function PaywallClient({
+  testMode,
+  propertyId,
+  propertyName,
+}: {
+  testMode: boolean;
+  propertyId: string;
+  propertyName: string;
+}) {
   const router = useRouter();
-  const [plan, setPlan] = useState<Plan>("annual");
+  const [period, setPeriod] = useState<Period>("annual");
+  const [tier, setTier] = useState<Tier>("pro");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const pricing = PLAN_PRICING[plan];
 
   async function onContinue() {
     setError(null);
@@ -34,7 +55,7 @@ export function PaywallClient({ testMode }: { testMode: boolean }) {
       const orderRes = await fetch("/api/razorpay/create-order", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ propertyId, tier, period }),
       });
       const order = (await orderRes.json().catch(() => null)) as
         | { orderId?: string; amount?: number; currency?: string; key?: string; friendly?: string }
@@ -59,7 +80,7 @@ export function PaywallClient({ testMode }: { testMode: boolean }) {
         currency: order.currency ?? "INR",
         order_id: order.orderId,
         name: "StayDocs",
-        description: `StayDocs Pro — ${pricing.label}`,
+        description: `StayDocs ${TIER_META[tier].name} — ${PERIOD_META[period].label}`,
         theme: { color: "#1F1D1B" },
         modal: {
           ondismiss: () => {
@@ -106,9 +127,9 @@ export function PaywallClient({ testMode }: { testMode: boolean }) {
     <div className="mx-auto flex min-h-screen w-full max-w-[440px] flex-col">
       <div className="flex-1 space-y-6 px-6 pb-28 pt-8">
         <header>
-          <h1 className="text-[24px] font-semibold text-ink">StayDocs Pro</h1>
+          <h1 className="text-[24px] font-semibold text-ink">Choose a plan</h1>
           <p className="mt-1 text-[14px] text-ink-2">
-            Unlimited rooms and bookings, plus everything that saves you time.
+            Pick a plan for {propertyName}. Unlimited bookings, plus everything that saves you time.
           </p>
         </header>
 
@@ -118,20 +139,23 @@ export function PaywallClient({ testMode }: { testMode: boolean }) {
           </div>
         )}
 
-        <BillingToggle plan={plan} onChange={setPlan} />
+        <PeriodSegments period={period} onChange={setPeriod} />
 
-        <PriceCard plan={plan} />
-
-        <ul className="space-y-3">
-          {PRO_FEATURES.map((feature) => (
-            <li key={feature} className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sage-bg text-sage">
-                <Check size={14} strokeWidth={1.75} />
-              </span>
-              <span className="text-[15px] text-ink">{feature}</span>
-            </li>
+        <div role="radiogroup" aria-label="Plan" className="space-y-4">
+          {TIERS.map((t) => (
+            <TierCard
+              key={t}
+              tier={t}
+              period={period}
+              selected={tier === t}
+              onSelect={() => setTier(t)}
+            />
           ))}
-        </ul>
+        </div>
+
+        <p className="text-center text-[13px] text-ink-2">
+          No auto-charge — we&apos;ll remind you to renew.
+        </p>
 
         {error && (
           <div className="rounded-card border border-hairline bg-brick-tint px-4 py-3">
@@ -149,50 +173,105 @@ export function PaywallClient({ testMode }: { testMode: boolean }) {
   );
 }
 
-function BillingToggle({ plan, onChange }: { plan: Plan; onChange: (p: Plan) => void }) {
+/** The 3-segment billing-period control (48px, radius 10; active = ink fill, white text). */
+function PeriodSegments({ period, onChange }: { period: Period; onChange: (p: Period) => void }) {
   return (
     <div
       role="tablist"
       aria-label="Billing period"
-      className="flex gap-1 rounded-pill border border-hairline bg-surface-muted p-1"
+      className="flex h-input items-stretch gap-1 rounded-pill border border-hairline bg-surface-muted p-1"
     >
-      <Segment label="Annual" active={plan === "annual"} onClick={() => onChange("annual")} />
-      <Segment label="Monthly" active={plan === "monthly"} onClick={() => onChange("monthly")} />
+      {PERIODS.map((p) => {
+        const active = period === p;
+        return (
+          <button
+            key={p}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(p)}
+            className={cn(
+              "flex-1 rounded-pill text-[14px] font-medium transition-colors",
+              active ? "bg-ink text-surface" : "text-ink-2 hover:text-ink",
+            )}
+          >
+            {PERIOD_META[p].segment}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function Segment({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+/** One selectable tier card: price for the chosen period, per-month line, savings pill, features. */
+function TierCard({
+  tier,
+  period,
+  selected,
+  onSelect,
+}: {
+  tier: Tier;
+  period: Period;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const meta = TIER_META[tier];
+  const priceRupees = rupees(planAmountPaise(tier, period));
+  const showPerMonth = period !== "monthly";
+  const savings = savingsPercent(tier, period);
+
   return (
     <button
       type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
       className={cn(
-        "flex-1 rounded-pill px-4 py-2.5 text-[14px] font-medium transition-colors",
-        active ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink",
+        "w-full rounded-card border-2 bg-surface p-5 text-left transition-colors",
+        selected ? "border-ink" : "border-hairline hover:border-ink-3",
       )}
     >
-      {label}
-    </button>
-  );
-}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[17px] font-semibold text-ink">{meta.name}</p>
+          <p className="mt-0.5 text-[13px] text-ink-2">{meta.blurb}</p>
+        </div>
+        <span
+          aria-hidden
+          className={cn(
+            "mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
+            selected ? "border-ink bg-ink text-surface" : "border-ink-3",
+          )}
+        >
+          {selected && <Check size={12} strokeWidth={1.75} />}
+        </span>
+      </div>
 
-function PriceCard({ plan }: { plan: Plan }) {
-  const pricing = PLAN_PRICING[plan];
-  return (
-    <section className="rounded-card border border-hairline bg-surface p-5">
-      <div className="flex items-baseline gap-2">
-        <span className="text-[28px] font-semibold text-ink">{formatINR(pricing.rupees)}</span>
-        <span className="text-[15px] text-ink-2">{pricing.period}</span>
-        {plan === "annual" && (
-          <span className="ml-auto rounded-pill bg-sage-bg px-2.5 py-1 text-[12px] font-medium text-sage">
-            Save {annualSavingsPercent()}%
+      <div className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-[28px] font-semibold text-ink">{formatINR(priceRupees)}</span>
+        <span className="text-[15px] text-ink-2">{PERIOD_META[period].unit}</span>
+        {savings > 0 && (
+          <span className="ml-auto rounded-pill bg-amber-tint px-2.5 py-1 text-[12px] font-medium text-amber">
+            Save {savings}%
           </span>
         )}
       </div>
-      <p className="mt-2 text-[13px] text-ink-2">No auto-charge — we&apos;ll remind you to renew.</p>
-    </section>
+      {showPerMonth && (
+        <p className="mt-1 text-[13px] text-ink-2">
+          works out to {formatINR(perMonthRupees(tier, period))}/month
+        </p>
+      )}
+
+      <ul className="mt-4 space-y-2.5">
+        {meta.features.map((feature) => (
+          <li key={feature} className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sage-bg text-sage">
+              <Check size={14} strokeWidth={1.75} />
+            </span>
+            <span className="text-[14px] text-ink">{feature}</span>
+          </li>
+        ))}
+      </ul>
+    </button>
   );
 }

@@ -28,7 +28,7 @@ import { isExclusionViolation, isUniqueViolation } from "@/lib/availability";
 import { bookingEditDeltas } from "@/lib/channex/deltas";
 import { channexAfterBookingWrite } from "@/lib/channex/write-hooks";
 import type { BookingSource, BookingStatus } from "@/lib/database.types";
-import { bookingCapReached, currentUserIsPro } from "@/lib/pro";
+import { propertyTier, bookingCapReached } from "@/lib/tiers";
 import { todayIST } from "@/lib/utils";
 
 const BOOKING_COLUMNS =
@@ -91,18 +91,18 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
   }
 
   // Confirm the room exists and is the owner's (RLS also enforces this), and grab
-  // its name for the returned row.
+  // its name for the returned row + its property for the per-property cap.
   const { data: room } = await supabase
     .from("rooms")
-    .select("id,name")
+    .select("id,name,property_id")
     .eq("id", data.roomId)
     .maybeSingle();
   if (!room) return serverFailure("That room no longer exists.");
 
   // Free-plan booking cap (F9). Runs only for a genuinely new booking — the
   // idempotent-replay early return above already short-circuited a re-queued one,
-  // so a replay never trips the cap. Pro is unlimited.
-  const capFailure = await checkBookingCap(supabase);
+  // so a replay never trips the cap. Paid plans are unlimited.
+  const capFailure = await checkBookingCap(supabase, room.property_id);
   if (capFailure) return capFailure;
 
   // Layer 2 — re-check availability against the live, non-cancelled rows.
@@ -330,17 +330,23 @@ async function fetchRoomName(supabase: ServerClient, roomId: string): Promise<st
 }
 
 /**
- * Free-plan booking cap (F9): a non-Pro owner may add up to FREE_BOOKING_LIMIT
- * bookings per IST calendar month. Counts this month's non-cancelled bookings
- * across all of the owner's rooms (RLS scopes `rooms` to the owner). Returns a
- * QuotaExceeded result when the cap is hit, or null to proceed. Pro skips the
- * count entirely.
+ * Free-plan booking cap (F9): on the free plan a property may add up to its
+ * monthly booking limit per IST calendar month. Takes the booking's property
+ * (resolved by the caller from the room it already fetched), then counts this
+ * month's non-cancelled bookings across that property's rooms (RLS scopes `rooms`
+ * to the owner). Returns a QuotaExceeded result when the cap is hit, or null to
+ * proceed. Paid plans skip the count entirely; an unresolvable property allows it.
  */
-async function checkBookingCap(supabase: ServerClient): Promise<BookingActionResult | null> {
-  const isPro = await currentUserIsPro(supabase);
-  if (isPro) return null;
+async function checkBookingCap(
+  supabase: ServerClient,
+  propertyId: string | null | undefined,
+): Promise<BookingActionResult | null> {
+  if (!propertyId) return null; // property unresolved ⇒ allow
 
-  const { data: rooms } = await supabase.from("rooms").select("id");
+  const tier = await propertyTier(supabase, propertyId);
+  if (tier !== "free") return null; // paid ⇒ unlimited
+
+  const { data: rooms } = await supabase.from("rooms").select("id").eq("property_id", propertyId);
   const roomIds = (rooms ?? []).map((r) => r.id);
   if (roomIds.length === 0) return null; // no rooms yet ⇒ nothing to count
 
@@ -354,12 +360,17 @@ async function checkBookingCap(supabase: ServerClient): Promise<BookingActionRes
     .neq("status", "cancelled")
     .gte("created_at", monthStartISO);
 
-  if (bookingCapReached(count ?? 0, isPro)) {
+  // DELIBERATE fail-OPEN: a failed count reads as 0 and the booking proceeds. This
+  // is a soft monetisation limit, not a COGS spend — blocking a real guest because
+  // a meter query blipped would break the one promise this app makes (never miss a
+  // booking). Contrast /api/ocr/scan, which fails CLOSED because a vision call
+  // costs money. Do not "fix" this to fail closed.
+  if (bookingCapReached(count ?? 0, tier)) {
     return {
       ok: false,
       kind: "QuotaExceeded",
       friendly:
-        "You've added 30 bookings this month on the free plan. Upgrade to Pro for unlimited bookings.",
+        "You've added 30 bookings this month for this property on the free plan. Upgrade for unlimited bookings.",
     };
   }
   return null;

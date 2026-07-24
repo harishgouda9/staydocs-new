@@ -1,7 +1,7 @@
 "use server";
 
 import { getCurrentUser, getServerClient } from "@/lib/supabase";
-import { currentUserIsPro, roomCapReached } from "@/lib/pro";
+import { roomCapReached, TIER_LIMITS } from "@/lib/tiers";
 
 export interface OnboardingRoom {
   name: string;
@@ -41,15 +41,14 @@ export async function createPropertyWithRooms(
 
   const supabase = await getServerClient();
 
-  // Free-plan room cap (F9). A brand-new owner is on the free plan, so onboarding
-  // with more than FREE_ROOM_LIMIT rooms is gated. Settings → Rooms (createRoom
-  // in lib/actions/rooms.ts) enforces the same cap for rooms added later.
-  const isPro = await currentUserIsPro(supabase);
-  if (roomCapReached(0, rooms.length, isPro)) {
+  // Free-plan room cap (F9). A newly created property always starts on the free
+  // plan (no subscription yet), so onboarding is gated against the free tier.
+  // Settings → Rooms (createRoom in lib/actions/rooms.ts) enforces the same cap
+  // against the property's current tier for rooms added later.
+  if (roomCapReached(0, rooms.length, "free")) {
     return {
       ok: false,
-      error:
-        "Free accounts include up to 5 rooms. You can add your whole property after upgrading to Pro.",
+      error: `A new property starts on the free plan with up to ${TIER_LIMITS.free.roomsPerProperty} rooms. You can add more after upgrading.`,
     };
   }
 

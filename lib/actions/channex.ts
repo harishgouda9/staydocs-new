@@ -24,7 +24,7 @@ import { getCurrentUser, getServerClient, getServiceRoleClient } from "@/lib/sup
 import { channex, ChannexError } from "@/lib/channex/client";
 import { fullSync } from "@/lib/channex/sync";
 import { OTA_META, isOtaType, type OtaType } from "@/lib/ical/channels";
-import { TIER_LIMITS, currentUserTier, instantSyncCapReached } from "@/lib/tiers";
+import { TIER_LIMITS, currentUserTier, propertyTier } from "@/lib/tiers";
 import type { BookingSource, Database, PlanTier } from "@/lib/database.types";
 
 type ConnectionRow = Database["public"]["Tables"]["channex_connections"]["Row"];
@@ -203,11 +203,12 @@ export async function connectProperty(propertyId: string): Promise<ChannexAction
     return ensureGlobalWebhook();
   }
 
-  // Server-side tier cap (docs/08 §3) — the COGS meter. Free tier = 0, always refused.
-  const tier = await currentUserTier(supabase);
-  const activeCount = conns.filter((c) => c.status !== "disabled").length;
-  if (instantSyncCapReached(activeCount, tier)) {
-    return fail("quota", quotaCopy(tier));
+  // Per-property gate (docs/12 CX3) — instant sync is a paid feature, checked on
+  // THIS property's own plan (property_tier), never an account-wide count. A free
+  // property is always refused; this is the COGS meter now that plans are per
+  // property. (conns above is still used for the idempotent re-connect path.)
+  if ((await propertyTier(supabase, propertyId)) === "free") {
+    return fail("quota", quotaCopy());
   }
 
   let service;
@@ -262,11 +263,8 @@ export async function connectProperty(propertyId: string): Promise<ChannexAction
   return ensureGlobalWebhook();
 }
 
-function quotaCopy(tier: PlanTier): string {
-  const limit = TIER_LIMITS[tier].instantSyncProperties;
-  if (limit === 0) return "Instant sync is a Pro feature. Upgrade to sync this property in seconds.";
-  if (tier === "pro") return "Your plan includes instant sync for 1 property. Upgrade to Max to sync more.";
-  return `Your plan syncs up to ${limit} properties instantly. Turn one off to add another.`;
+function quotaCopy(): string {
+  return "Instant sync is a Pro feature. Upgrade this property to sync it in seconds.";
 }
 
 // ── Room type groups ──────────────────────────────────────────────────────────

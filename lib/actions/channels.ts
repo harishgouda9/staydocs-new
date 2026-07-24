@@ -16,6 +16,7 @@ import { z } from "zod";
 import { getCurrentUser, getServerClient, getServiceRoleClient } from "@/lib/supabase";
 import { OTA_META, OTA_TYPES, buildRoomMapping, isOtaType, type ChannelMode } from "@/lib/ical/channels";
 import { syncChannel, type SyncResult } from "@/lib/ical/sync";
+import { propertyTier, icalChannelCapReached } from "@/lib/tiers";
 import type { Database } from "@/lib/database.types";
 
 type ChannelRow = Database["public"]["Tables"]["channels"]["Row"];
@@ -74,6 +75,19 @@ export async function connectChannel(input: ConnectChannelInput): Promise<Channe
     return {
       ok: false,
       friendly: `This property already syncs ${OTA_META[data.channelType].label} instantly. Turn off instant sync for it first to use a calendar link.`,
+    };
+  }
+
+  // Free-plan cap: one calendar link per property (pro/max unlimited).
+  const tier = await propertyTier(supabase, propertyId);
+  const { count } = await supabase
+    .from("channels")
+    .select("id", { count: "exact", head: true })
+    .eq("property_id", propertyId);
+  if (icalChannelCapReached(count ?? 0, tier)) {
+    return {
+      ok: false,
+      friendly: "The free plan connects one calendar link for this property. Upgrade to connect more.",
     };
   }
 

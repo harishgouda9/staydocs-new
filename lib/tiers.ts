@@ -29,7 +29,14 @@ export interface TierLimits {
   ocrPerMonth: number;
 }
 
-/** docs/08 §3 — free 1/0/5/5/1/30/10 · pro 2/1/25/50/∞ · max 5/3/25/100/∞. */
+/**
+ * Per-property tier limits (docs/12 table — supersedes docs/08 §2 plan numbers).
+ * Rooms are PER PROPERTY: free 5 · pro 25 · max 100. `instantSyncProperties` is the
+ * Channex COGS unit. `properties`/`totalRooms` are legacy account-wide notions from
+ * docs/08 that P1 does NOT enforce (multi-property lands in P2) — the account-wide
+ * ceiling is MAX_PROPERTIES_PER_ACCOUNT below; rooms/bookings/OCR/iCal are enforced
+ * per property via property_tier(). Kept on the interface only for continuity.
+ */
 export const TIER_LIMITS: Record<PlanTier, TierLimits> = {
   free: {
     properties: 1,
@@ -52,13 +59,20 @@ export const TIER_LIMITS: Record<PlanTier, TierLimits> = {
   max: {
     properties: 5,
     instantSyncProperties: 3,
-    roomsPerProperty: 25,
+    roomsPerProperty: 100,
     totalRooms: 100,
     icalChannels: Infinity,
     bookingsPerMonth: Infinity,
     ocrPerMonth: Infinity,
   },
 };
+
+/**
+ * Ceiling on properties an account may hold (docs/12). Each is created on Free and
+ * upgraded separately. Enforcement point is the P2 "add a property" flow; defined
+ * here now so both P1 and P2 read one constant.
+ */
+export const MAX_PROPERTIES_PER_ACCOUNT = 10;
 
 /**
  * The caller's active plan tier. Reads current_user_tier(); any error or absent
@@ -80,4 +94,49 @@ export async function currentUserTier(supabase: TypedSupabaseClient): Promise<Pl
  */
 export function instantSyncCapReached(activeCount: number, tier: PlanTier): boolean {
   return activeCount >= TIER_LIMITS[tier].instantSyncProperties;
+}
+
+// ── Per-property tier readers (mirror currentUserTier; fail-closed to 'free') ───
+
+/**
+ * A specific property's active tier. Reads the property_tier() SQL helper (0007);
+ * any error or absent function ⇒ 'free', so caps protect COGS even before billing
+ * is fully applied. Callers own the property (RLS gates the write that follows).
+ */
+export async function propertyTier(
+  supabase: TypedSupabaseClient,
+  propertyId: string,
+): Promise<PlanTier> {
+  try {
+    const { data, error } = await supabase.rpc("property_tier", { p_property_id: propertyId });
+    if (error) return "free";
+    return data === "pro" || data === "max" ? data : "free";
+  } catch {
+    return "free";
+  }
+}
+
+/** Is a specific property on a paid tier (pro or max)? Fail-closed to false. */
+export async function propertyIsPaid(
+  supabase: TypedSupabaseClient,
+  propertyId: string,
+): Promise<boolean> {
+  return (await propertyTier(supabase, propertyId)) !== "free";
+}
+
+// ── PURE per-property cap predicates (tier-based; unit-testable, no DB) ─────────
+
+/** Would adding `adding` rooms push this property past its tier's room cap? */
+export function roomCapReached(existing: number, adding: number, tier: PlanTier): boolean {
+  return existing + adding > TIER_LIMITS[tier].roomsPerProperty;
+}
+
+/** Has this property hit its tier's monthly booking cap? (Infinity ⇒ never.) */
+export function bookingCapReached(monthCount: number, tier: PlanTier): boolean {
+  return monthCount >= TIER_LIMITS[tier].bookingsPerMonth;
+}
+
+/** Would adding one more calendar-link (iCal) channel exceed the tier's cap? */
+export function icalChannelCapReached(existing: number, tier: PlanTier): boolean {
+  return existing >= TIER_LIMITS[tier].icalChannels;
 }
