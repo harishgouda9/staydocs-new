@@ -65,21 +65,17 @@ vi.mock("@/lib/hooks/useProperties", () => ({
 import { ProfileScreen } from "@/components/profile/ProfileScreen";
 import { ActivePropertyProvider } from "@/components/providers/ActivePropertyProvider";
 
+// Identity only — plans are per property, so the plan pills come from the switcher
+// context, not from this hook (docs/12 P5).
 const SIGNED_IN: ProfileData = {
   demo: false,
   fullName: "Harish Gouda",
   email: "hari@example.com",
-  propertyName: "Aira – The Beach House",
-  propertyLocation: "Anjuna",
-  isPro: true,
 };
 const DEMO: ProfileData = {
   demo: true,
   fullName: null,
   email: null,
-  propertyName: "Sea Breeze Homestay",
-  propertyLocation: "Anjuna",
-  isPro: false,
 };
 
 function renderScreen() {

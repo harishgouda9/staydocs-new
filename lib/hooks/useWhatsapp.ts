@@ -1,10 +1,14 @@
 "use client";
 
 /**
- * WhatsApp settings data (WA screen) — Pro status, the owner's property, settings,
+ * WhatsApp settings data (WA screen) — the ACTIVE property's plan, settings,
  * recipients, and TODAY's relevant bookings for the live preview. The preview is
  * built from the same columns + the same `buildSummaryBody` the cron uses, so what
  * the owner previews is exactly what gets sent.
+ *
+ * `isPro` is THIS property's own tier (docs/12 P5), not an account-wide answer:
+ * plans are per property, so an owner with a Max property and a Free one must see
+ * the upsell while looking at the Free one. The server re-checks on enable.
  *
  * Demo mode never touches these tables (docs/05 §8); it returns a not-Pro state
  * with the demo bookings so the sales preview still renders (03-APP-FLOW Flow E).
@@ -45,11 +49,18 @@ const DEFAULT_SETTINGS: WaSettings = {
   timezone: WA_TIMEZONE,
 };
 
-async function isProUser(): Promise<boolean> {
+/**
+ * Is THIS property on a paid plan? Reads property_tier() (docs/12 P1), never the
+ * account-level current_user_is_pro() — that would unlock the toggle on a Free
+ * property just because the owner pays for a different one. Fails closed.
+ */
+async function propertyIsPaid(propertyId: string): Promise<boolean> {
   try {
-    const { data, error } = await getBrowserClient().rpc("current_user_is_pro");
+    const { data, error } = await getBrowserClient().rpc("property_tier", {
+      p_property_id: propertyId,
+    });
     if (error) return false;
-    return data === true;
+    return data === "pro" || data === "max";
   } catch {
     return false;
   }
@@ -77,18 +88,19 @@ function demoData(today: string): WhatsappData {
   };
 }
 
-async function fetchWhatsappData(): Promise<WhatsappData> {
+async function fetchWhatsappData(activePropertyId: string): Promise<WhatsappData> {
   const today = todayIST();
   if (isDemoMode()) return demoData(today);
 
   const supabase = getBrowserClient();
-  const isPro = await isProUser();
+  const isPro = await propertyIsPaid(activePropertyId);
 
+  // The ACTIVE property (docs/12 P3) — never "the owner's first property", which
+  // showed and edited the wrong property's summary the moment a second one existed.
   const { data: property } = await supabase
     .from("properties")
     .select("id,name")
-    .order("created_at")
-    .limit(1)
+    .eq("id", activePropertyId)
     .maybeSingle();
 
   if (!property) {
@@ -159,8 +171,12 @@ async function fetchWhatsappData(): Promise<WhatsappData> {
 
 export function useWhatsappData() {
   const propertyId = useActivePropertyId();
+  const demo = isDemoMode();
   return useQuery({
     queryKey: whatsappKeys.forProperty(propertyId),
-    queryFn: fetchWhatsappData,
+    // Demo resolves without a property id; a signed-in read waits for one rather
+    // than falling back to "the first property".
+    queryFn: () => fetchWhatsappData(propertyId ?? ""),
+    enabled: demo || !!propertyId,
   });
 }

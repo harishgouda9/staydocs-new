@@ -127,9 +127,10 @@ export function PaywallClient({
     <div className="mx-auto flex min-h-screen w-full max-w-[440px] flex-col">
       <div className="flex-1 space-y-6 px-6 pb-28 pt-8">
         <header>
-          <h1 className="text-[24px] font-semibold text-ink">Choose a plan</h1>
+          <h1 className="text-[24px] font-semibold text-ink">Plans are per property</h1>
           <p className="mt-1 text-[14px] text-ink-2">
-            Pick a plan for {propertyName}. Unlimited bookings, plus everything that saves you time.
+            You&apos;re choosing a plan for {propertyName}. Your other properties keep their own
+            plans.
           </p>
         </header>
 

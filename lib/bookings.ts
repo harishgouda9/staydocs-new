@@ -56,6 +56,10 @@ export const bookingInputSchema = z
     paidAmount: z.number().nonnegative().optional(),
     source: z.enum(BOOKING_SOURCES),
     notes: z.string().trim().max(500, "Keep the note under 500 characters.").optional(),
+    // Did the guest agree at check-in to a message after they leave? (docs/12 P5
+    // Part C.) Consent is EXPLICIT: absent/undefined means no, and the feedback
+    // cron only ever messages a booking with this set true.
+    feedbackOptIn: z.boolean().optional(),
   })
   .refine((v) => v.checkOut > v.checkIn, {
     message: "Check-out has to be after check-in.",

@@ -251,6 +251,21 @@ export function QuickAddForm({
         error={errors.notes?.message}
         {...register("notes")}
       />
+      {/* Consent for the after-checkout review message (docs/12 P5 Part C). Opt-IN
+          by default-off: only a guest who actually agreed is ever messaged. */}
+      <label className="flex items-start gap-2.5 text-[14px] leading-snug text-ink">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-sage"
+          {...register("feedbackOptIn")}
+        />
+        <span>
+          Guest is happy to get a message after they check out
+          <span className="mt-0.5 block text-[12px] text-ink-2">
+            Used only to ask them for a review.
+          </span>
+        </span>
+      </label>
     </div>
   );
 

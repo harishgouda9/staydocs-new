@@ -28,7 +28,7 @@ import type { BookingStatus } from "./database.types";
 import { clearDemoMode } from "./demo-mode";
 import { FREE_OCR_CAP } from "./ocr";
 import { resetDemoNotifications } from "./notifications";
-import { FREE_BOOKING_LIMIT, FREE_ROOM_LIMIT, roomCapReached } from "./pro";
+import { TIER_LIMITS, roomCapReached } from "./tiers";
 import { addDays, todayIST } from "./utils";
 
 const STORE_KEY = "sd_demo_store";
@@ -37,14 +37,14 @@ export const DEMO_OCR_KEY = "sd_demo_ocr_scans";
 
 /**
  * PURE — has the demo already reached the free booking cap? Mirrors the real free
- * tier (FREE_BOOKING_LIMIT) but, unlike the server's per-month count, the demo
- * counts ALL non-cancelled bookings in the store (a session has no month rollover).
+ * tier (TIER_LIMITS.free) but, unlike the server's per-month count, the demo counts
+ * ALL non-cancelled bookings in the store (a session has no month rollover).
  * At the cap, demoCreate returns QuotaExceeded so the existing QuickAddForm upsell
  * opens (03-APP-FLOW Flow E demo limits).
  */
 export function demoBookingCapReached(bookings: ActiveBooking[]): boolean {
   const active = bookings.filter((b) => b.status !== "cancelled").length;
-  return active >= FREE_BOOKING_LIMIT;
+  return active >= TIER_LIMITS.free.bookingsPerMonth;
 }
 
 interface DemoStore {
@@ -355,11 +355,11 @@ export function demoAddRoom(input: RoomInput): RoomActionResult {
   const checked = normalizeRoomInput(input);
   if (!checked.ok) return { ok: false, kind: "ServerError", friendly: checked.friendly };
 
-  if (roomCapReached(store.rooms.length, 1, false)) {
+  if (roomCapReached(store.rooms.length, 1, "free")) {
     return {
       ok: false,
       kind: "QuotaExceeded",
-      friendly: `The demo includes up to ${FREE_ROOM_LIMIT} rooms — the same as a free account. Upgrade to Pro for unlimited rooms.`,
+      friendly: `The demo includes up to ${TIER_LIMITS.free.roomsPerProperty} rooms — the same as a free account. Upgrade to Pro for unlimited rooms.`,
     };
   }
 

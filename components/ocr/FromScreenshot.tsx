@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, ClipboardPaste, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { QuickAddForm } from "@/components/forms/QuickAddForm";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { useScanScreenshot } from "@/lib/hooks/useOcrScan";
+import { isDemoMode } from "@/lib/demo-mode";
 import { ocrToBookingPrefill, type OcrResult } from "@/lib/ocr";
 import { cn } from "@/lib/utils";
 
@@ -39,8 +41,18 @@ export function FromScreenshot() {
   const [notice, setNotice] = useState<string | null>(null);
   const [failedMsg, setFailedMsg] = useState<string>("");
 
+  // The scan is metered against the captured property (docs/12 P5). On a cold
+  // load the property list may still be resolving for a beat — hold the scan
+  // rather than fire with no id and surface a misleading "couldn't read" error.
+  const capturedPropertyId = useCapturedPropertyId();
+  const scanReady = isDemoMode() || capturedPropertyId !== null;
+
   const runScan = useCallback(
     async (file: Blob) => {
+      if (!scanReady) {
+        setNotice("One moment — still loading your rooms. Try again.");
+        return;
+      }
       setNotice(null);
       setPreview(URL.createObjectURL(file));
       setStage("reading");
@@ -58,7 +70,7 @@ export function FromScreenshot() {
         setStage("failed");
       }
     },
-    [scan],
+    [scan, scanReady],
   );
 
   // Clipboard paste (O1a) — only while waiting to capture.

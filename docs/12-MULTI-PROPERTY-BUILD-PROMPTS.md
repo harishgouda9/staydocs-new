@@ -89,6 +89,59 @@ An account can hold multiple properties (constant `MAX_PROPERTIES_PER_ACCOUNT = 
 
 **Gate:** on the phone — a Free property shows the hero with upsell + expandable free calendar-link section; a Pro property shows "Turn on instant sync"; audit:tokens passes (no new hex). Commit.
 
+## P5 (was CX6) — finish per-property gating + paywall UI + Max guest-feedback
+
+> Read `docs/12-MULTI-PROPERTY-BUILD-PROMPTS.md`, `lib/tiers.ts`, `lib/pro.ts`, `lib/billing.ts`, `components/billing/PaywallClient.tsx`, `components/billing/UpgradeModal.tsx`, `lib/actions/billing.ts`, `lib/hooks/useProfile.ts`, `lib/hooks/useWhatsapp.ts`, and the WhatsApp pipeline (`lib/actions/whatsapp.ts`, `app/api/whatsapp/send-summaries/route.ts`, `supabase/migrations/0005_whatsapp.sql`). **Money path: propose the Razorpay-route diff and wait for approval.**
+>
+> This phase finishes what P1/P1a started (billing constants exist; the paywall UI and the gating sweep do not) and adds the Max-only feedback feature. Three parts.
+>
+> **PART A — Complete the paywall UI.** PaywallClient gains the 3-segment period control "Monthly · 6 months · Annual" (48px, radius 10, active = ink fill/white, tokens only); each card shows the selected period's price + unit ("₹5,490 / 6 months"), a per-month equivalent in ink-2, and an amber-tint savings pill on 6-month (~9%) and annual (~17%), computed from `PLAN_PRICING` (Pro 999/5,490/9,990; Max 1,499/8,190/14,990) — never hardcoded. Header "Plans are per property" + active-property name (from P2 switcher; fall back to first property with a `TODO(P2)` if P2 isn't merged). Max card = everything in Pro + 100 rooms + Guest feedback requests + priority support. Keep "No auto-charge — we'll remind you to renew."
+>
+> **PART B — Complete the account→per-property gating sweep.** Grep every `current_user_is_pro`/`currentUserIsPro` caller; any that concerns a specific property (`billing.ts`, `useProfile.ts`, `useWhatsapp.ts`, all enforcement points) must read `property_tier(propertyId)`/`property_is_paid(propertyId)`. Keep the account-level helper only where a genuine "any paid property" answer is needed; remove the `lib/pro.ts` shims once nothing depends on them (or keep one documented shim + say why). Confirm every enforcement point takes an explicit `propertyId` and gates on that property's tier (room create, booking monthly cap, OCR metering, WhatsApp settings, calendar-link connect = free 1 site, Channex connect = must be paid), each with a Free-blocks/Pro-allows test.
+>
+> **PART C — Guest feedback requests (Max only), reusing the WhatsApp pipeline.** New migration: `feedback_settings` (property_id pk, enabled, send_time_local default '11:00', google_review_url, timezone) + `feedback_log` (server-insert only, owner SELECT via property chain, RLS like `whatsapp_log`) — print SQL. Settings screen "Guest feedback requests" (Max only; Free/Pro see the upsell + Max pill): toggle, checkout-day time picker (default 11:00), Google-review-URL input + helper, consent note, a WhatsApp-style live preview ("Thank you for staying with {property}, {guest}. If you enjoyed your stay, would you leave us a review? {link}"), and a sent-log list. Cron (extend/parallel the daily WhatsApp cron): for each Max property with feedback enabled, find today's check-outs with `source in (walk_in, call, direct)` + stored opt-in + phone, send one message via the BSP (**separate approved template** — note in runbook; inert until BSP keys/template exist, exactly like the summary), log, retry ×2, never crash on one bad recipient. Gate on `property_tier = 'max'`.
+>
+> Owner words only (never Channex/iCal/API/OCR/plan_tier). Run all 4 gates. Do NOT touch `lib/availability.ts` or the exclusion constraint.
+
+**Gate:** 3-segment paywall shows correct prices/savings per segment for the active property; Free property blocks at caps while Pro doesn't; Max property sees the feedback screen + live preview; Pro sees the feedback upsell; test-card 6-month purchase writes `half_yearly` + `period_end` +6 months. Commit.
+
+## P6 (was CX7) — production cutover (nothing deleted; iCal stays)
+
+> **Preconditions I confirm before you run this:** certification passed; production Channex key + URL in hand; P2/P3/P4/P5 merged with green gates; `npm run build` clean; a 1–2 week parallel run on real properties (instant sync + calendar-link on different OTAs) with zero availability divergence.
+>
+> Read `docs/07-CHANNEX-MIDDLEWARE.md` §4, `docs/09` standing traps, `docs/CERTIFICATION-RUNBOOK.md`, `vercel.json`, `lib/channex/*`. Hardening + go-live, NOT deletion — calendar link (iCal) stays a permanent free feature.
+>
+> 1. **Invariant audit** — test/script: zero (property, OTA) pairs with BOTH calendar-link active AND instant sync; wire into the suite as a DB-state assertion + a weekly prod notification if it fires.
+> 2. **Ops/health on Channels** — per property: last instant-sync push + last received booking (`channex_outbox`/`channex_booking_revisions`) + open `sync_conflicts` count, next to the existing calendar-link "synced Xh ago". Owner words.
+> 3. **Export-link guard** — warn when pasting a calendar-link export into an OTA that property runs on instant sync.
+> 4. **Reversible switchover** — confirm `switchOtaToIcal` (deactivate OTA in Channex, re-enable its calendar-link channel, clear adoption flags) with a confirmation sheet.
+> 5. **Config checklist** (I execute; you produce `docs/GO-LIVE-CHECKLIST.md`): swap `CHANNEX_API_KEY` + `CHANNEX_API_URL` to production in Vercel; confirm `CHANNEX_ENABLED=true` and `NEXT_PUBLIC_APP_URL` = real domain; re-point the Channex global webhook at the production URL; keep staging values documented for rollback; confirm the three pg_cron jobs target the production URL.
+> 6. Update `CLAUDE.md` (two-engine rule + per-property plans + do-not-touch list) and `docs/BUILD_LOG.md`.
+>
+> Full 4 gates + Lighthouse + phone pass. Tag `v1.1.0-dual-sync`. Do NOT delete `lib/ical/*`, the iCal routes, or the iCal cron.
+
+**Gate:** all 4 gates green; invariant audit returns zero; a direct booking still hard-blocks conflicts; one property runs Airbnb+Booking.com on instant sync AND MMT on calendar link with correct availability everywhere; production webhook receives a live test booking. Commit, tag, deploy.
+
+---
+
+## Full build order (single source of truth, post-CX5)
+
+1. **P1** — per-property subscriptions schema + billing constants. *(done)*
+2. **P1a** — 3 billing periods. *(constants done; paywall UI finished in P5 Part A)*
+3. **P2** — property switcher + create property.
+4. **P3** — property-scope isolation guards.
+5. **P4** — Channels screen: instant-sync hero, calendar link demoted.
+6. **P5** — finish gating sweep + paywall UI + Max guest-feedback.
+7. Then non-code: deploy → 4 staging gates → pg_cron → **certification**.
+8. **P6** — production cutover (only after certification passes).
+
+## Separately pending (not code phases — activation tasks)
+
+- **OCR** won't run until a real `OCR_API_KEY` is set (currently placeholder).
+- **WhatsApp summary AND guest-feedback** won't send until a BSP account + approved template(s) exist and `BSP_*` keys are set (currently empty).
+- **Razorpay** is on a test key (`rzp_test`) — real payments need live keys + the money-path review.
+- **Channex production** — the whole deploy→gates→pg_cron→certification sequence (separate runbook).
+
 ---
 
 ## Standing cautions

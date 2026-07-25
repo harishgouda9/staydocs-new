@@ -99,7 +99,11 @@
 
 **Gate:** change a price in the UI → restrictions call in Channex staging logs within ~5s; add a booking → availability drops on the Channex dashboard; sync a test iCal event into a Channex-connected property → availability push fires; kill the network mid-push → sweeper recovers. 4 gates green. Commit. **Now book certification.**
 
-## CX6 — Pro/Max plans, gating, paywall
+## CX6 — SUPERSEDED (do not run)
+
+> Replaced by per-property pricing. The account-wide Pro/Max model this phase described is obsolete. Its billing/schema work is done in **P1** (`docs/12`); its remaining slice — finishing the paywall UI, completing the per-property gating sweep, and the Max guest-feedback feature — is **P5** in `docs/12-MULTI-PROPERTY-BUILD-PROMPTS.md`. Run P5, not this.
+
+<details><summary>Original CX6 (archived)</summary>
 
 > Read `/docs/08-PLANS-V2.md` fully (including §0 — the ₹299 vs ₹399 decision must be made by the owner BEFORE this session), `lib/billing.ts`, `lib/pro.ts`, `app/paywall/page.tsx`, `lib/actions/billing.ts`, the Razorpay routes. **Money path: propose the diff, wait for my approval before writing Razorpay-route changes.**
 >
@@ -112,7 +116,11 @@
 
 **Gate:** test-card payment upgrades to each tier; caps flip correctly; existing Pro users still Pro (backfill); free-tier iCal behavior identical to before the build. Commit.
 
-## CX7 — Coexistence hardening + production cutover (replaces the old "delete iCal" phase — nothing is deleted)
+## CX7 — SUPERSEDED (do not run) → see P6 in `docs/12`
+
+> The current, per-property-aware production-cutover prompt is **P6** in `docs/12-MULTI-PROPERTY-BUILD-PROMPTS.md`. It folds in per-property plans, the P5 guest-feedback feature, and the same coexistence-hardening steps below. Run P6.
+
+<details><summary>Original CX7 (archived — superseded by P6)</summary>
 
 > Preconditions I confirm manually first: certification passed, production Channex credentials live, `CHANNEX_API_URL` flipped to production, `CHANNEX_ENABLED=true`, and a **parallel run** — 1–2 real properties with Channex active alongside their existing iCal channels (different OTAs per the invariant) for 1–2 weeks, availability spot-checked for the same dates with zero divergence.
 >

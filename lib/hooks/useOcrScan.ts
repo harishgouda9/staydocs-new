@@ -11,11 +11,18 @@
  */
 import { useMutation } from "@tanstack/react-query";
 import { isDemoMode } from "@/lib/demo-mode";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import { demoOcrCapReached, recordDemoScan } from "@/lib/demo-store";
 import { compressImage } from "@/lib/image";
 import { demoOcrResult, type OcrScanResponse } from "@/lib/ocr";
 
-async function scanScreenshot(file: Blob): Promise<OcrScanResponse> {
+async function scanScreenshot(file: Blob, propertyId: string): Promise<OcrScanResponse> {
+  // The route meters per property (docs/12 P5). Without a resolved id it would
+  // fail with a misleading "couldn't read that screenshot" — the screen gates the
+  // trigger on readiness, and this backstop keeps the copy honest if it slips.
+  if (!isDemoMode() && !propertyId) {
+    return { status: "failed", friendly: "Still loading your rooms — try again in a moment." };
+  }
   if (isDemoMode()) {
     // Demo never calls the network (02-TRD §7). Honour the same 10-scan free cap as
     // the real route so the sales flow shows the upsell (03-APP-FLOW Flow E).
@@ -36,7 +43,13 @@ async function scanScreenshot(file: Blob): Promise<OcrScanResponse> {
     const res = await fetch("/api/ocr/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageBase64: payload.base64, mimeType: payload.mimeType }),
+      // propertyId is what the route meters against (docs/12 P5) — the property
+      // captured when the scan screen opened, not the account's first one.
+      body: JSON.stringify({
+        imageBase64: payload.base64,
+        mimeType: payload.mimeType,
+        propertyId,
+      }),
     });
     const data = (await res.json().catch(() => null)) as OcrScanResponse | null;
     if (data) return data;
@@ -47,5 +60,8 @@ async function scanScreenshot(file: Blob): Promise<OcrScanResponse> {
 }
 
 export function useScanScreenshot() {
-  return useMutation<OcrScanResponse, Error, Blob>({ mutationFn: scanScreenshot });
+  const propertyId = useCapturedPropertyId();
+  return useMutation<OcrScanResponse, Error, Blob>({
+    mutationFn: (file) => scanScreenshot(file, propertyId ?? ""),
+  });
 }

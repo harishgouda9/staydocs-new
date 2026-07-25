@@ -134,6 +134,7 @@ export async function createBooking(input: BookingInput): Promise<BookingActionR
       paid_amount: data.paidAmount ?? null,
       source: data.source,
       notes: data.notes || null,
+      feedback_opt_in: data.feedbackOptIn === true,
       status: "confirmed",
     })
     .select(BOOKING_COLUMNS)
@@ -225,6 +226,7 @@ export async function updateBooking(input: UpdateBookingInput): Promise<BookingA
       paid_amount: data.paidAmount ?? null,
       source: data.source,
       notes: data.notes || null,
+      feedback_opt_in: data.feedbackOptIn === true,
     })
     .eq("id", input.id)
     .select(BOOKING_COLUMNS)

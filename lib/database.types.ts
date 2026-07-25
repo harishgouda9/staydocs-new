@@ -94,6 +94,8 @@ export interface Database {
           source: BookingSource;
           channel_reservation_id: string | null;
           complimentary_breakfast: boolean | null;
+          /** Guest agreed at check-in to a message after checkout (0011). */
+          feedback_opt_in: boolean;
           status: BookingStatus;
           notes: string | null;
           created_at: string;
@@ -114,6 +116,7 @@ export interface Database {
           source?: BookingSource;
           channel_reservation_id?: string | null;
           complimentary_breakfast?: boolean | null;
+          feedback_opt_in?: boolean;
           status?: BookingStatus;
           notes?: string | null;
           created_at?: string;
@@ -346,6 +349,54 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_log"]["Insert"]>;
+        Relationships: [];
+      };
+      // Guest feedback requests, Max only (0011_guest_feedback.sql).
+      feedback_settings: {
+        Row: {
+          property_id: string;
+          enabled: boolean;
+          send_time_local: string;
+          google_review_url: string | null;
+          timezone: string;
+          updated_at: string;
+        };
+        Insert: {
+          property_id: string;
+          enabled?: boolean;
+          send_time_local?: string;
+          google_review_url?: string | null;
+          timezone?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["feedback_settings"]["Insert"]>;
+        Relationships: [];
+      };
+      feedback_log: {
+        Row: {
+          id: string;
+          property_id: string;
+          booking_id: string | null;
+          /** Masked (first name + last 4 digits) — never the full phone. */
+          guest_ref: string;
+          send_date: string;
+          status: string;
+          provider_message_id: string | null;
+          error: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          property_id: string;
+          booking_id?: string | null;
+          guest_ref: string;
+          send_date: string;
+          status: string;
+          provider_message_id?: string | null;
+          error?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["feedback_log"]["Insert"]>;
         Relationships: [];
       };
       channex_connections: {

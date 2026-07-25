@@ -5,6 +5,69 @@ Agents: search Ruflo memory for `phase-log` tag before starting a phase.
 
 ---
 
+## P5 — Per-property gating sweep + paywall header + guest feedback (Max) (2026-07-25)
+
+> Finishes what P1/P1a started. Three parts: the paywall header now says "Plans
+> are per property" with the active property's name (the 3-segment control and
+> computed savings already existed from P1a); the account→per-property gating
+> sweep is COMPLETE — zero application callers of `current_user_is_pro` remain;
+> and the Max-only guest-feedback feature ships end to end, reusing the WhatsApp
+> pipeline's plan/execute/sink shape. The Razorpay routes needed NO changes —
+> P1a already handled {propertyId, tier, period} with server-derived amounts.
+
+### Part B — the sweep (what actually moved)
+- `lib/pro.ts` DELETED (with `__tests__/pro.test.ts`); demo-store + tests read
+  `TIER_LIMITS.free` from `lib/tiers.ts`. `getProStatus()` in
+  `lib/actions/billing.ts` was dead code — deleted with `currentUserIsPro`.
+- `lib/hooks/useProfile.ts` → identity-only (name + email). Plans are per
+  property, so "is this owner Pro?" no longer has an answer; the Profile screen
+  already renders per-property pills from the switcher context.
+- `lib/hooks/useWhatsapp.ts` reads `property_tier(activePropertyId)` and scopes
+  to the ACTIVE property (was: account RPC + "first property" — wrong the moment
+  an account held two). `lib/actions/whatsapp.ts`: every action takes an explicit
+  propertyId + assertPropertyScope; the screen passes its captured id.
+- `/api/ocr/scan` meters the property the SCREEN declared (captured at open),
+  not the owner's first property; `useOcrScan` sends it, `FromScreenshot` gates
+  the trigger until the id resolves (race → misleading "couldn't read" copy).
+- `__tests__/per-property-gating.test.ts` (new): one account, one Free + one
+  Pro/Max property, driving every enforcement point twice — room create, booking
+  monthly cap, WhatsApp enable, calendar-link connect, instant-sync connect,
+  feedback enable. An account-level check would fail all of them.
+
+### Part C — guest feedback requests (Max only)
+- `supabase/migrations/0011_guest_feedback.sql` (APPLIED by owner):
+  `feedback_settings`, `feedback_log` (RLS mirrors whatsapp_log; server-insert
+  only; `guest_ref` is MASKED first-name + last-4 — never a full phone),
+  `bookings.feedback_opt_in` (default false = silence), and a partial unique
+  index on (booking_id) where sent — one ask per guest, ever.
+- `lib/feedback.ts` pure core (template render = preview = sent; eligibility:
+  checkout-day + direct source + explicit opt-in + phone; OTA guests never
+  messaged). `lib/feedback-send.ts` plan/execute with injectable sink, retry ×2,
+  one bad recipient never crashes the run. Cron `/api/feedback/send-requests`
+  at 06:00 UTC (11:30 IST, after checkout) — PARALLEL to the summary cron.
+- `lib/whatsapp-bsp.ts`: `sendFeedbackTemplate` reads BSP_FEEDBACK_TEMPLATE_ID —
+  a SEPARATE approved template; the feature is inert until it exists.
+- Settings → "Guest feedback requests" screen: Max = toggle/time/review-link/
+  consent note/live preview/sent log; Free+Pro = upsell with Max pill. The
+  opt-in checkbox lives in QuickAddForm's details section.
+- Post-review fix: send-time and review-link saves are scope-checked but NOT
+  tier-gated (mirrors WhatsApp) — a property that LOST Max can always turn the
+  feature off; only ENABLING requires Max. Regression-tested.
+
+### Login incident #2 (same session)
+"Can't log in, no error" — localhost proven healthy end to end (password grant
+200; crafted ssr cookie → /today 200; no cookie → 307 /login; all migrations
+0006–0011 live; auth log shows the owner's sign-ins SUCCEEDING). Root cause:
+origin/main sat at 2026-06-23, so the DEPLOYED app predated the 2026-07-16
+login fixes. Fix = this push.
+
+### Gates
+`tsc` 0 errors · lint clean · audit:tokens clean · vitest 53 files, 503 passed /
+1 skipped · `npm run build` succeeds. SQL 0010/0011 confirmed applied via the
+REST schema probe.
+
+---
+
 ## P4 — Channels screen: instant sync hero, calendar link demoted (2026-07-24)
 
 > A pure UI reorder over components that already worked. Instant sync used to sit

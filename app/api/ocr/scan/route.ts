@@ -49,7 +49,7 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json<OcrScanResponse>({ status: "rate_limited" });
   }
 
-  let body: { imageBase64?: unknown; mimeType?: unknown };
+  let body: { imageBase64?: unknown; mimeType?: unknown; propertyId?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -57,6 +57,7 @@ export async function POST(req: Request): Promise<Response> {
   }
   const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
   const mimeType = typeof body.mimeType === "string" ? body.mimeType : "image/jpeg";
+  const requestedPropertyId = typeof body.propertyId === "string" ? body.propertyId : "";
   if (!imageBase64) return NextResponse.json<OcrScanResponse>(FAILED);
   if (imageBase64.length * 0.75 > OCR_MAX_IMAGE_BYTES) {
     return NextResponse.json<OcrScanResponse>({
@@ -67,13 +68,14 @@ export async function POST(req: Request): Promise<Response> {
 
   const supabase = await getServerClient();
 
-  // Usage and the paid check are per property (this owner's first one). No
-  // property yet → nothing to meter against, so fall back to a manual add.
+  // Metering and the paid check are per property (docs/12 P1/P5), against the
+  // property the SCREEN declared — never "the owner's first property", which
+  // metered and capped the wrong one the moment an account held two. RLS scopes
+  // this read to the owner, so an id that isn't theirs simply doesn't resolve.
   const { data: property } = await supabase
     .from("properties")
     .select("id")
-    .order("created_at", { ascending: true })
-    .limit(1)
+    .eq("id", requestedPropertyId)
     .maybeSingle();
   if (!property) return NextResponse.json<OcrScanResponse>(FAILED);
   const propertyId = property.id;

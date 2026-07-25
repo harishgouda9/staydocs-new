@@ -8,6 +8,7 @@ import {
   LifeBuoy,
   MessageCircle,
   ShieldCheck,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 import { SettingsAccountCard } from "@/components/settings/SettingsAccountCard";
@@ -52,6 +53,13 @@ export default function SettingsPage() {
           tone="sage"
           title="WhatsApp daily summary"
           hint="A morning message to your team"
+        />
+        <Row
+          href="/settings/feedback"
+          icon={Star}
+          tone="sage"
+          title="Guest feedback requests"
+          hint="Ask happy guests to leave a review"
         />
       </Group>
 

@@ -31,7 +31,7 @@ import {
   resetDemoScans,
   seedStore,
 } from "@/lib/demo-store";
-import { FREE_BOOKING_LIMIT } from "@/lib/pro";
+import { TIER_LIMITS } from "@/lib/tiers";
 import { FREE_OCR_CAP } from "@/lib/ocr";
 import { addDays, todayIST } from "@/lib/utils";
 import type { ActiveBooking, BookingInput } from "@/lib/bookings";
@@ -244,15 +244,15 @@ describe("demo limits — 30 bookings and 10 scans route to the upsell", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => mkBooking(i));
 
   it("demoBookingCapReached is true at the limit, false below, and ignores cancelled", () => {
-    expect(demoBookingCapReached(many(FREE_BOOKING_LIMIT))).toBe(true);
-    expect(demoBookingCapReached(many(FREE_BOOKING_LIMIT - 1))).toBe(false);
+    expect(demoBookingCapReached(many(TIER_LIMITS.free.bookingsPerMonth))).toBe(true);
+    expect(demoBookingCapReached(many(TIER_LIMITS.free.bookingsPerMonth - 1))).toBe(false);
     // cancelled rows don't count toward the cap
-    const padded = [...many(FREE_BOOKING_LIMIT - 1), mkBooking(99, "cancelled"), mkBooking(100, "cancelled")];
+    const padded = [...many(TIER_LIMITS.free.bookingsPerMonth - 1), mkBooking(99, "cancelled"), mkBooking(100, "cancelled")];
     expect(demoBookingCapReached(padded)).toBe(false);
   });
 
   it("the 31st create returns QuotaExceeded (which the form turns into the upsell)", () => {
-    const store = { rooms: seedStore().rooms, bookings: many(FREE_BOOKING_LIMIT), overrides: [] };
+    const store = { rooms: seedStore().rooms, bookings: many(TIER_LIMITS.free.bookingsPerMonth), overrides: [] };
     const input: BookingInput = {
       propertyId: "demo-property",
       roomId: "demo-room-sea",
@@ -267,7 +267,7 @@ describe("demo limits — 30 bookings and 10 scans route to the upsell", () => {
   });
 
   it("below the cap a create still succeeds", () => {
-    const store = { rooms: seedStore().rooms, bookings: many(FREE_BOOKING_LIMIT - 1), overrides: [] };
+    const store = { rooms: seedStore().rooms, bookings: many(TIER_LIMITS.free.bookingsPerMonth - 1), overrides: [] };
     const input: BookingInput = {
       propertyId: "demo-property",
       roomId: "demo-room-sea",

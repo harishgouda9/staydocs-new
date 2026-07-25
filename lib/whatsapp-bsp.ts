@@ -16,12 +16,15 @@
  * Throws on a missing config, a non-2xx response, or a transport error — the
  * orchestrator (lib/whatsapp-send.ts) catches, retries, logs, and notifies.
  */
-import type { WaTemplateVariables } from "./whatsapp";
-
 export interface BspSendArgs {
   /** Strict E.164, e.g. "+919876543210". */
   phone: string;
-  variables: WaTemplateVariables;
+  /**
+   * The template's ordered body parameters. Each approved template defines its own
+   * ordering — the daily summary is [property, date, body], the feedback request is
+   * [property, guest, link] — so this is the shared "ordered text params" shape.
+   */
+  variables: readonly string[];
 }
 
 export interface BspSendResult {
@@ -35,21 +38,42 @@ interface BspConfig {
   lang: string;
 }
 
-function readConfig(): BspConfig {
+/**
+ * Read the shared BSP config for ONE approved template.
+ *
+ * `templateEnv` names the env var holding that template's id, because a template
+ * is approved per message TYPE: the daily summary (BSP_TEMPLATE_ID) and the guest
+ * feedback request (BSP_FEEDBACK_TEMPLATE_ID) are different content and each
+ * needs its own approval. A missing id throws, which keeps that message type
+ * inert until it has actually been approved.
+ */
+function readConfig(templateEnv: string): BspConfig {
   const url = process.env.BSP_API_URL;
   const apiKey = process.env.BSP_API_KEY;
-  const templateId = process.env.BSP_TEMPLATE_ID;
+  const templateId = process.env[templateEnv];
   if (!url || !apiKey || !templateId) {
     throw new Error(
-      "WhatsApp BSP is not configured. Set BSP_API_URL, BSP_API_KEY, and BSP_TEMPLATE_ID (server-only).",
+      `WhatsApp BSP is not configured. Set BSP_API_URL, BSP_API_KEY, and ${templateEnv} (server-only).`,
     );
   }
   return { url, apiKey, templateId, lang: process.env.BSP_TEMPLATE_LANG || "en" };
 }
 
-/** Send the approved template to one number. Throws on any failure. */
+/** Send the approved daily-summary template to one number. Throws on any failure. */
 export async function sendWhatsAppTemplate(args: BspSendArgs): Promise<BspSendResult> {
-  const cfg = readConfig();
+  return postTemplate(readConfig("BSP_TEMPLATE_ID"), args);
+}
+
+/**
+ * Send the approved guest-feedback template to one number (docs/12 P5 Part C).
+ * SEPARATE template, separate approval — until BSP_FEEDBACK_TEMPLATE_ID is set
+ * this throws and the feedback cron logs a failure without sending anything.
+ */
+export async function sendFeedbackTemplate(args: BspSendArgs): Promise<BspSendResult> {
+  return postTemplate(readConfig("BSP_FEEDBACK_TEMPLATE_ID"), args);
+}
+
+async function postTemplate(cfg: BspConfig, args: BspSendArgs): Promise<BspSendResult> {
   // WhatsApp Cloud "to" is digits only (no +); BSPs accept the same.
   const to = args.phone.replace(/^\+/, "");
 

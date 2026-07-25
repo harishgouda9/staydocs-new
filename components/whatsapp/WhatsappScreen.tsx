@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { whatsappKeys, useWhatsappData } from "@/lib/hooks/useWhatsapp";
+import { useCapturedPropertyId } from "@/components/providers/ActivePropertyProvider";
 import {
   addWhatsappRecipient,
   removeWhatsappRecipient,
@@ -30,6 +31,9 @@ export function WhatsappScreen() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const today = todayIST();
+  // The property these settings belong to, latched when the screen opened (P3), so
+  // switching properties mid-edit can't retarget the save.
+  const propertyId = useCapturedPropertyId();
 
   const [enabled, setEnabled] = useState(false);
   const [sendTime, setSendTime] = useState(WA_DEFAULT_SEND_TIME);
@@ -62,17 +66,19 @@ export function WhatsappScreen() {
   }
 
   async function onSave() {
+    if (!propertyId) return showFlash("Reopen this screen and try again.");
     setSaving(true);
-    const timeRes = await setWhatsappSendTime(sendTime);
-    const res = timeRes.ok ? await setWhatsappEnabled(enabled) : timeRes;
+    const timeRes = await setWhatsappSendTime(propertyId, sendTime);
+    const res = timeRes.ok ? await setWhatsappEnabled(propertyId, enabled) : timeRes;
     setSaving(false);
     await invalidate();
     showFlash(res.ok ? "Saved." : res.friendly);
   }
 
   async function onAddRecipient(name: string, phone: string) {
+    if (!propertyId) return showFlash("Reopen this screen and try again.");
     setAddingRecipient(true);
-    const res = await addWhatsappRecipient({ name, phone });
+    const res = await addWhatsappRecipient({ propertyId, name, phone });
     setAddingRecipient(false);
     await invalidate();
     if (!res.ok) showFlash(res.friendly);
