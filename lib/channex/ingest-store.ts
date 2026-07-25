@@ -14,6 +14,7 @@ import { getServiceRoleClient, type TypedSupabaseClient } from "@/lib/supabase";
 import { isExclusionViolation, isUniqueViolation } from "@/lib/availability";
 import { createNotification, type CreateNotificationInput } from "@/lib/notifications";
 import { enqueueAri, processOutbox } from "@/lib/channex/outbox";
+import { roomsAllInProperty } from "@/lib/property-guard";
 import type {
   BeginRevisionRow,
   ConflictRow,
@@ -84,8 +85,25 @@ export function supabaseIngestStore(
         .select("channex_room_type_id,room_ids")
         .eq("property_id", propertyId);
       if (error) throw error;
-      return (data ?? [])
-        .filter((t) => t.channex_room_type_id !== null)
+      const withType = (data ?? []).filter((t) => t.channex_room_type_id !== null);
+      if (withType.length === 0) return [];
+
+      // LAYER 3 (docs/12 P3): re-verify EVERY group's rooms still belong to this
+      // property on every ingest run — mirrors lib/ical/sync.ts re-checking a
+      // channel's room_mapping on every sync. createRoomTypeGroup validates this
+      // at creation and a DB trigger (0010) backstops it, but a group that still
+      // drifted (a hand-edited row, a restored backup) must be dropped here
+      // rather than trusted: `applyStays` then treats it exactly like an
+      // unmapped category — parked + flagged — never a wrong-property write.
+      const allRoomIds = Array.from(new Set(withType.flatMap((t) => t.room_ids)));
+      const { data: rooms, error: roomsError } = await client
+        .from("rooms")
+        .select("id,property_id")
+        .in("id", allRoomIds);
+      if (roomsError) throw roomsError;
+
+      return withType
+        .filter((t) => roomsAllInProperty(rooms ?? [], t.room_ids, propertyId))
         .map((t) => ({
           channexRoomTypeId: t.channex_room_type_id as string,
           roomIds: t.room_ids,

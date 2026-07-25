@@ -10,7 +10,7 @@
  * account, so the guard's real chaining reads run exactly as they do in
  * production — and every insert is recorded, so "nothing was written" is provable.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 interface Row {
   [col: string]: unknown;
@@ -104,11 +104,16 @@ vi.mock("@/lib/notifications", () => ({ createNotification: vi.fn(async () => {}
 const ROOM_A = "11111111-1111-4111-8111-111111111111";
 const ROOM_B = "22222222-2222-4222-8222-222222222222";
 
+const PROPERTY_A = "55555555-5555-4555-8555-555555555555";
+const PROPERTY_B = "66666666-6666-4666-8666-666666666666";
+
 import { assertPropertyScope, roomsAllInProperty } from "@/lib/property-guard";
 import { createBooking } from "@/lib/actions/bookings";
 import { setDayOverrides } from "@/lib/actions/overrides";
 import { connectChannel } from "@/lib/actions/channels";
+import { createRoomTypeGroup } from "@/lib/actions/channex";
 import { syncChannel } from "@/lib/ical/sync";
+import { supabaseIngestStore } from "@/lib/channex/ingest-store";
 
 /** Two properties on ONE account — the shape that makes wrong-property writes possible. */
 function seed() {
@@ -272,5 +277,51 @@ describe("Layer 3 — a channel may only map rooms of its OWN property", () => {
     // on. Reaching the fetch at all is the assertion: scope did not block it.
     const result = await syncChannel(h.client as never, fine as never);
     expect(result.error).not.toMatch(/another property/i);
+  });
+});
+
+describe("Layer 2 — a Channex room group may only be made of one property's rooms", () => {
+  const prevEnabled = process.env.CHANNEX_ENABLED;
+  beforeEach(() => {
+    process.env.CHANNEX_ENABLED = "true";
+    h.state.db.properties = [{ id: PROPERTY_A }, { id: PROPERTY_B }];
+    h.state.db.rooms = [
+      { id: ROOM_A, property_id: PROPERTY_A, name: "Sea View" },
+      { id: ROOM_B, property_id: PROPERTY_B, name: "Hill View" },
+    ];
+    h.state.writes = [];
+  });
+  afterEach(() => {
+    process.env.CHANNEX_ENABLED = prevEnabled;
+  });
+
+  it("is REJECTED before it reaches Channex or the database — nothing is saved", async () => {
+    const result = await createRoomTypeGroup({
+      propertyId: PROPERTY_A,
+      name: "Deluxe Rooms",
+      roomIds: [ROOM_B], // another property's room
+      occupancy: 2,
+      baseRate: 2500,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.friendly).toMatch(/one property/i);
+    expect(h.state.writes.some((w) => w.table === "channex_room_types")).toBe(false);
+  });
+});
+
+describe("Layer 3 — the Channex ingest path re-verifies room groups on every run", () => {
+  it("drops a group whose rooms drifted outside the property, so it is never used to place a booking", async () => {
+    h.state.db.rooms = [
+      { id: ROOM_A, property_id: "A" },
+      { id: ROOM_B, property_id: "B" }, // drifted out of A after the group was created
+    ];
+    h.state.db.channex_room_types = [
+      { property_id: "A", channex_room_type_id: "crt-good", room_ids: [ROOM_A] },
+      { property_id: "A", channex_room_type_id: "crt-drifted", room_ids: [ROOM_B] },
+    ];
+
+    const groups = await supabaseIngestStore(h.client as never).roomTypes("A");
+
+    expect(groups).toEqual([{ channexRoomTypeId: "crt-good", roomIds: [ROOM_A] }]);
   });
 });

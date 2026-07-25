@@ -23,6 +23,7 @@ import { z } from "zod";
 import { getCurrentUser, getServerClient, getServiceRoleClient } from "@/lib/supabase";
 import { channex, ChannexError } from "@/lib/channex/client";
 import { fullSync } from "@/lib/channex/sync";
+import { assertPropertyScope } from "@/lib/property-guard";
 import { OTA_META, isOtaType, type OtaType } from "@/lib/ical/channels";
 import { TIER_LIMITS, currentUserTier, propertyTier } from "@/lib/tiers";
 import type { BookingSource, Database, PlanTier } from "@/lib/database.types";
@@ -302,17 +303,15 @@ export async function createRoomTypeGroup(input: RoomGroupInput): Promise<Channe
 
   const supabase = await getServerClient();
 
-  // Member rooms must be the owner's and all in the stated property.
-  const { data: rooms } = await supabase
-    .from("rooms")
-    .select("id,property_id")
-    .in("id", data.roomIds);
-  if (!rooms || rooms.length !== data.roomIds.length) {
-    return fail("validation", "We couldn't find those rooms on your account.");
-  }
-  if (rooms.some((r) => r.property_id !== data.propertyId)) {
-    return fail("validation", "Pick rooms from one property.");
-  }
+  // LAYER 2 (docs/12 P3): the member rooms must belong to the property this
+  // group is FOR — the same guard every other write action calls before
+  // writing. A stray room here is exactly how a room group would end up
+  // selling another property's inventory on this one's OTAs.
+  const scope = await assertPropertyScope(supabase, {
+    propertyId: data.propertyId,
+    roomIds: data.roomIds,
+  });
+  if (!scope.ok) return fail("validation", "Pick rooms from one property.");
 
   const conn = await ownedConnection(supabase, data.propertyId);
   if (!conn) return fail("not_connected", "Turn on instant sync for this property first.");
